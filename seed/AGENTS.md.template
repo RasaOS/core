@@ -1,0 +1,47 @@
+# AGENTS.md
+
+The working contract for any AI agent in this project — Claude Code, Codex,
+or any loop that reads `AGENTS.md`. Seeded once by a RasaOS Element's
+`bin/init`; the project owns it and edits it freely. Agent-specific files
+(`CLAUDE.md`, …) import this one and add only what is specific to that agent.
+
+## Who this project is
+
+Run `/whoami`, or read:
+
+- `.rasa/deployment.md` — what this project is, for whom, on what platform
+  (project-owned; fill it in).
+- `.rasa/identity/<element>.md` — each installed RasaOS Element, generated at
+  install. The tenant or domain Element speaks for the project; modules and
+  `rasa.core` are capabilities.
+- `.rasa/rasa.lock.json` — every installed Element, its pinned commit, and the
+  files this project deliberately overrides.
+
+## What this project does
+
+<!-- One paragraph: what it does, who uses it, what it's for. -->
+
+## Skills
+
+Installed skills live in `.agents/skills/<name>/SKILL.md` (read by Codex and
+other `AGENTS.md` agents) and the identical `.claude/skills/<name>/SKILL.md`
+(read by Claude Code). Always present from `rasa.core`:
+
+- `/whoami` — the composed identity of this project.
+- `/sync` — pull upstream changes for installed Elements (never auto-commits).
+- `/promote` — send a local improvement back to the Element that owns it, as a PR.
+
+## Conventions
+
+<!-- Project-specific working conventions. Installed Elements ship the
+     universal ones; this section is for local additions and overrides. -->
+
+## Don'ts
+
+<!-- Hard rules for this project. -->
+
+## Keeping installed Elements current
+
+`/sync` (all Elements) or `/sync <name>` (one). Edits to installed files that
+should stay local get recorded as overrides; edits that should go upstream go
+through `/promote`. The pinned upstream clones are in `.rasa/kit/` (gitignored).

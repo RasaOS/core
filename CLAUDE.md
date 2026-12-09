@@ -37,6 +37,16 @@ to `.agents/skills/`, and the `AGENTS.md` + `CLAUDE.md` seeds. See `README.md`.
 by file. After that, the templates drop their `sync`/`promote`/`whoami`
 copies and `require` `rasa.core`.
 
+## The authoring layer (v0.3.0)
+
+`content/bin/rasa` is the plumbing behind every structural change (`new`,
+`check`, `mirror`, `hooks`, `status`); `content/BRAIN.md` and `content/rules/`
+are the doctrine. Change them together: a new artifact kind needs a template,
+a `rasa new` branch, a `rasa check` rule, a row in `BRAIN.md` and
+`structure-rules.md`. When working in this repo, use
+`content/bin/rasa new … --element` to add core's own skills, and run
+`content/bin/rasa check` + `bin/check-manifest` before tagging.
+
 ## Runtime neutrality
 
 Everything here serves every agent runtime, not just Claude Code. Skills use

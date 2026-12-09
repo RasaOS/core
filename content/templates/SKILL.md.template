@@ -1,0 +1,35 @@
+---
+name: {{NAME}}
+description: TODO — what this skill does, when it triggers, and 3–5 phrases the user would actually say ("/{{NAME}}", "TODO phrase", "TODO phrase"). Agents route on this text, so put the trigger phrases first. Say whether it only reports, writes durable files, or edits source.
+---
+
+# /{{NAME}} — TODO one-line title
+
+TODO one paragraph: what this skill produces and the judgment it applies.
+
+**Script split:** TODO none / partial / full. If any step has one right
+answer (file placement, naming, dates, validation, state changes), it lives in
+`{{NAME}}.sh` next to this file and this skill calls it
+(`.rasa/rules/script-rules.md`).
+
+## Behavior contract
+
+- **TODO the hard rules.** What it always does, what it never does.
+- **TODO the consent model.** Report-only / writes files / edits source, and
+  what approval each needs.
+- **Never auto-commit.** Changes land in the working tree for review. (If the
+  skill is read-only, say that instead.)
+
+## Process
+
+1. TODO numbered steps: what it reads, in what order, what it runs, what it emits.
+2. TODO.
+
+## What NOT to do
+
+- TODO the concrete wrong turns this skill must refuse.
+
+## Done when
+
+TODO the observable definition of finished: what is true on disk or in the
+reply when this skill has done its job.

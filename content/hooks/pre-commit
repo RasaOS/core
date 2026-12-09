@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# pre-commit — git hook (every runtime, and humans). Blocks a commit whose brain
+# structure fails `rasa check`. Bypass once with `git commit --no-verify`.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+[ -x .rasa/bin/rasa ] || exit 0
+.rasa/bin/rasa check >&2

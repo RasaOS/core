@@ -1,0 +1,665 @@
+#!/usr/bin/env python3
+"""rasa — grow and check a RasaOS brain. Shipped by rasa.core; installed at .rasa/bin/rasa.
+
+The plumbing behind every structural change, so an agent never re-derives where a
+file goes, what shape it takes, or how it is registered (rules: .rasa/rules/).
+Python, not bash: frontmatter parsing and JSON edits are clumsy in shell
+(script-rules.md "Language").
+
+Usage:
+  rasa status [--hook]                     who this is, what is installed, what to read
+  rasa new skill <name> [--script]         skill from the template (+ script stub)
+  rasa new script <skill>                  script stub inside an existing skill
+  rasa new rule <topic>                    <topic>-rules.md from the template
+  rasa new agent <name>                    subagent definition from the template
+  rasa new stamp <model>                   a stamp model (the shape of a record)
+  rasa new record <model> <name>           a stamped document where its model says
+  rasa new hook <name> --event <Event>     hook script, registered for every runtime
+  rasa check                               validate structure; non-zero on any error
+  rasa mirror                              copy project skills .agents/skills → .claude/skills
+  rasa hooks install|list|remove [--only claude|codex|git]
+
+Scope: in an Element repo (rasa.json + content/, no .rasa/rasa.lock.json) `new`
+writes under content/ and registers the file in rasa.json; in a project it writes
+project-owned files (skills to .agents/skills + .claude/skills, the rest under
+.rasa/local/). Force with --element / --project. --root <dir> picks the root.
+
+Exit: 0 ok · 1 operational error · 2 usage error · 3 refused (preconditions).
+"""
+import datetime, json, os, re, shutil, stat, subprocess, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+TEMPLATES = os.path.join(HERE, "..", "templates")
+CORE_STAMPS = os.path.join(HERE, "..", "stamps")
+MARK = "# rasa-managed-hook"
+SKILL_SECTIONS = ["## Behavior contract", "## Process", "## What NOT to do", "## Done when"]
+KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+RUNTIME_SKILL_DIRS = (".agents/skills", ".claude/skills")
+
+
+class Refused(Exception):
+    pass
+
+
+def die(msg, code=1):
+    print(f"rasa: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def today():
+    return datetime.date.today().isoformat()
+
+
+# ---------------------------------------------------------------- root + scope
+
+def find_root(start):
+    """Walk up to the nearest dir holding .rasa/ or rasa.json; stop at the git top."""
+    d = os.path.abspath(start)
+    while True:
+        if os.path.isdir(os.path.join(d, ".rasa")) or os.path.isfile(os.path.join(d, "rasa.json")):
+            return d
+        if os.path.exists(os.path.join(d, ".git")) or os.path.dirname(d) == d:
+            return os.path.abspath(start)
+        d = os.path.dirname(d)
+
+
+def is_element(root):
+    return (os.path.isfile(os.path.join(root, "rasa.json"))
+            and os.path.isdir(os.path.join(root, "content"))
+            and not os.path.isfile(os.path.join(root, ".rasa", "rasa.lock.json")))
+
+
+# ---------------------------------------------------------------- frontmatter
+
+def read_frontmatter(path):
+    """Minimal YAML-subset reader: key: value, key: [a, b], and '- item' lists."""
+    text = open(path, encoding="utf-8").read()
+    if not text.startswith("---\n"):
+        return None, text
+    end = text.find("\n---", 4)
+    if end < 0:
+        return None, text
+    fm, key = {}, None
+    for line in text[4:end].splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line.startswith(("  - ", "- ")) and key:
+            if fm.get(key) == "":  # "key:" followed by "- item" lines is a list
+                fm[key] = []
+            if isinstance(fm.get(key), list):
+                fm[key].append(line.split("- ", 1)[1].strip().strip("'\""))
+            continue
+        if ":" in line and not line.startswith(" "):
+            key, val = line.split(":", 1)
+            key, val = key.strip(), val.strip()
+            if val.startswith("[") and val.endswith("]"):
+                fm[key] = [v.strip().strip("'\"") for v in val[1:-1].split(",") if v.strip()]
+            else:
+                fm[key] = val.strip("'\"")
+    return fm, text[end + 4:].lstrip("\n")
+
+
+# ---------------------------------------------------------------- templates
+
+def template(name, root, element):
+    local = os.path.join(root, "content/templates" if element else ".rasa/local/templates", name)
+    for p in (local, os.path.join(TEMPLATES, name)):
+        if os.path.isfile(p):
+            return open(p, encoding="utf-8").read()
+    die(f"template {name} not found (looked in {os.path.dirname(local)} and {TEMPLATES})")
+
+
+def render(text, **subs):
+    for k, v in subs.items():
+        text = text.replace("{{" + k + "}}", v)
+    # Older Element templates (pre-rasa.core 0.3) carry literal placeholders.
+    name = subs.get("NAME") or subs.get("MODEL")
+    if name:
+        text = text.replace("TODO-kebab-case-name", name).replace("/TODO-name", "/" + name)
+    if subs.get("TOPIC"):
+        text = text.replace("# TODO Topic Rules", f"# {subs['TOPIC']} rules")
+    return text
+
+
+def element_ns(root):
+    """Install subfolder for an Element's rules/stamps/hooks/templates, so two
+    Elements' same-named files never overwrite each other (SA-036 SC-001).
+    rasa.core installs at the top level."""
+    m = json.load(open(os.path.join(root, "rasa.json"), encoding="utf-8"))
+    if m.get("name") == "rasa.core":
+        return ""
+    repo = (m.get("source") or {}).get("repo", "") or os.path.basename(root)
+    return repo.rstrip("/").removesuffix(".git").rsplit("/", 1)[-1] + "/"
+
+
+def write_new(path, text, executable=False):
+    if os.path.exists(path):
+        raise Refused(f"{path} already exists — edit it, don't re-scaffold")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    if executable:
+        os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    print(os.path.relpath(path))
+
+
+# ---------------------------------------------------------------- element registration
+
+def register(root, frm, to, policy="directory-mirror"):
+    """Add an element.files[] entry unless an existing entry (or ancestor dir) covers it."""
+    p = os.path.join(root, "rasa.json")
+    m = json.load(open(p, encoding="utf-8"))
+    files = m.setdefault("element", {}).setdefault("files", [])
+    for e in files:
+        f = e.get("from", "")
+        if e.get("policy") != "opt-in" and (f == frm or (f.endswith("/") and frm.startswith(f))):
+            return False
+    files.append({"from": frm, "to": to, "policy": policy})
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(m, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    print(f"registered in rasa.json: {frm} → {to} ({policy})", file=sys.stderr)
+    return True
+
+
+# ---------------------------------------------------------------- new
+
+def new(args, root, element):
+    if not args:
+        die("usage: rasa new skill|script|rule|agent|stamp|record|hook …", 2)
+    kind, rest = args[0], args[1:]
+    flags = {a for a in rest if a.startswith("--")}
+    pos = [a for a in rest if not a.startswith("--")]
+
+    def need(n, usage):
+        if len(pos) < n:
+            die(f"usage: rasa new {usage}", 2)
+        for p in pos[:n]:
+            if kind != "record" and not KEBAB.match(p):
+                die(f"'{p}' must be kebab-case (lowercase, digits, single hyphens)", 2)
+
+    if kind == "skill":
+        need(1, "skill <name> [--script]")
+        name = pos[0]
+        text = render(template("SKILL.md.template", root, element), NAME=name)
+        if element:
+            write_new(os.path.join(root, "content/skills", name, "SKILL.md"), text)
+            register(root, f"content/skills/{name}/", f".claude/skills/{name}/")
+            dirs = [os.path.join(root, "content/skills", name)]
+        else:
+            for base in RUNTIME_SKILL_DIRS:
+                write_new(os.path.join(root, base, name, "SKILL.md"), text)
+            dirs = [os.path.join(root, b, name) for b in RUNTIME_SKILL_DIRS]
+        if "--script" in flags:
+            for d in dirs:
+                new_script_in(d, name, root, element)
+    elif kind == "script":
+        need(1, "script <skill>")
+        name = pos[0]
+        bases = ["content/skills"] if element else list(RUNTIME_SKILL_DIRS)
+        dirs = [os.path.join(root, b, name) for b in bases]
+        if not all(os.path.isdir(d) for d in dirs):
+            raise Refused(f"skill '{name}' doesn't exist — `rasa new skill {name}` first")
+        for d in dirs:
+            new_script_in(d, name, root, element)
+    elif kind == "rule":
+        need(1, "rule <topic>")
+        topic = pos[0].removesuffix("-rules")
+        path = os.path.join(root, "content/rules" if element else ".rasa/local/rules", f"{topic}-rules.md")
+        write_new(path, render(template("rule.md.template", root, element), TOPIC=topic))
+        if element:
+            register(root, "content/rules/", f".rasa/rules/{element_ns(root)}")
+    elif kind == "agent":
+        need(1, "agent <name>")
+        name = pos[0]
+        path = os.path.join(root, "content/agents" if element else ".claude/agents", f"{name}.md")
+        write_new(path, render(template("agent.md.template", root, element), NAME=name))
+        if element:
+            register(root, "content/agents/", ".claude/agents/")
+    elif kind == "stamp":
+        need(1, "stamp <model>")
+        model = pos[0]
+        path = os.path.join(root, "content/stamps" if element else ".rasa/local/stamps", f"{model}.json")
+        write_new(path, render(template("stamp.json.template", root, element), MODEL=model))
+        if element:
+            register(root, "content/stamps/", f".rasa/stamps/{element_ns(root)}")
+    elif kind == "record":
+        if len(pos) < 2:
+            die("usage: rasa new record <model> <name>", 2)
+        model_name, name = pos[0], pos[1]
+        if not KEBAB.match(name):
+            die(f"'{name}' must be kebab-case", 2)
+        model = load_models(root, element).get(model_name)
+        if not model:
+            raise Refused(f"no stamp model '{model_name}' — `rasa new stamp {model_name}` first")
+        folder = os.path.dirname(model["location"])
+        path = os.path.join(root, folder, f"{name}.md")
+        lines = ["---"]
+        for field, spec in model.get("fields", {}).items():
+            if field == "name":
+                val = name
+            elif field == "kind":
+                val = spec.get("default", model_name)
+            elif spec.get("type") == "date" and field in ("created", "date"):
+                val = today()
+            elif spec.get("type") == "list":
+                val = "[]"
+            elif spec.get("type") == "enum":
+                val = spec.get("default", spec.get("values", ["TODO"])[0])
+            else:
+                val = spec.get("default", "TODO" if spec.get("required") else "")
+            lines.append(f"{field}: {val}")
+        lines.append("---\n")
+        body = render(template(model.get("template", "record.md.template"), root, element),
+                      NAME=name, MODEL=model_name)
+        write_new(path, "\n".join(lines) + "\n" + body)
+    elif kind == "hook":
+        need(1, "hook <name> --event <Event>")
+        event = next((rest[i + 1] for i, a in enumerate(rest) if a == "--event" and i + 1 < len(rest)), None)
+        if not event:
+            die("usage: rasa new hook <name> --event <Event>  (e.g. SessionStart, PreToolUse, Stop)", 2)
+        name = pos[0]
+        rel = os.path.join("content/hooks" if element else ".rasa/local/hooks", name)
+        write_new(os.path.join(root, rel), render(template("hook.sh.template", root, element),
+                                                  NAME=name, EVENT=event), executable=True)
+        if element:
+            register(root, "content/hooks/", f".rasa/hooks/{element_ns(root)}")
+        else:
+            hooks_install(root, [("claude", event, rel), ("codex", event, rel)])
+    else:
+        die(f"unknown kind '{kind}' (skill, script, rule, agent, stamp, record, hook)", 2)
+
+
+def new_script_in(skill_dir, name, root, element):
+    write_new(os.path.join(skill_dir, f"{name}.sh"),
+              render(template("script.sh.template", root, element), NAME=name), executable=True)
+
+
+# ---------------------------------------------------------------- stamps
+
+def load_models(root, element):
+    models = {}
+    dirs = [CORE_STAMPS, os.path.join(root, ".rasa/stamps"),
+            os.path.join(root, "content/stamps" if element else ".rasa/local/stamps")]
+    for d in dirs:
+        for r, _, fs in os.walk(d) if os.path.isdir(d) else []:
+            for f in sorted(fs):
+                if f.endswith(".json"):
+                    try:
+                        m = json.load(open(os.path.join(r, f), encoding="utf-8"))
+                        models[m.get("name", f[:-5])] = m
+                    except ValueError as e:
+                        models[f[:-5]] = {"_error": f"{os.path.join(r, f)}: invalid JSON ({e})"}
+    return models
+
+
+def check_value(spec, val):
+    t = spec.get("type", "string")
+    if t == "date":
+        return bool(re.match(r"^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$", str(val)))
+    if t == "enum":
+        return val in spec.get("values", [])
+    if t == "list":
+        return isinstance(val, list)
+    if t == "bool":
+        return val in ("true", "false")
+    return isinstance(val, str)
+
+
+# ---------------------------------------------------------------- check
+
+def check(root, element):
+    errors, warns = [], []
+    err, warn = errors.append, warns.append
+
+    skill_bases = ["content/skills"] if element else list(RUNTIME_SKILL_DIRS)
+    for base in skill_bases:
+        bd = os.path.join(root, base)
+        if not os.path.isdir(bd):
+            continue
+        for name in sorted(os.listdir(bd)):
+            d = os.path.join(bd, name)
+            if not os.path.isdir(d) or name.startswith("."):
+                continue
+            sk = os.path.join(d, "SKILL.md")
+            if not os.path.isfile(sk):
+                err(f"{base}/{name}: no SKILL.md")
+                continue
+            fm, body = read_frontmatter(sk)
+            if fm is None:
+                err(f"{base}/{name}/SKILL.md: no frontmatter")
+                continue
+            if fm.get("name") != name:
+                err(f"{base}/{name}/SKILL.md: name '{fm.get('name')}' ≠ folder '{name}'")
+            desc = fm.get("description") or ""
+            if not isinstance(desc, str) or len(desc) < 40 or desc.startswith("TODO"):
+                err(f"{base}/{name}/SKILL.md: description missing, stub-short or still TODO")
+            for s in SKILL_SECTIONS:
+                if s not in body:
+                    err(f"{base}/{name}/SKILL.md: missing section '{s}'")
+            for f in os.listdir(d):
+                if f.endswith((".sh", ".py")) and not os.access(os.path.join(d, f), os.X_OK):
+                    err(f"{base}/{name}/{f}: script is not executable")
+
+    if not element:  # every skill exists identically for every runtime
+        a, c = (os.path.join(root, b) for b in RUNTIME_SKILL_DIRS)
+        names = set(os.listdir(a) if os.path.isdir(a) else []) | set(os.listdir(c) if os.path.isdir(c) else [])
+        for n in sorted(x for x in names if not x.startswith(".")):
+            pa, pc = os.path.join(a, n), os.path.join(c, n)
+            if not os.path.isdir(pa) or not os.path.isdir(pc):
+                err(f"skill '{n}' exists for only one runtime — `rasa mirror` (project skill) or reinstall its Element")
+            elif dir_digest(pa) != dir_digest(pc):
+                err(f"skill '{n}' differs between .agents/skills and .claude/skills — reconcile, then `rasa mirror`")
+
+    for rd in (["content/rules"] if element else [".rasa/rules", ".rasa/local/rules"]):
+        for r, _, fs in os.walk(os.path.join(root, rd)):
+            if os.path.relpath(r, root).startswith(".rasa/local") and rd == ".rasa/rules":
+                continue  # scanned as its own entry
+            for f in sorted(fs):
+                if not f.endswith(".md") or f == "README.md":
+                    continue
+                rel = os.path.relpath(os.path.join(r, f), root)
+                if not f.endswith("-rules.md"):
+                    err(f"{rel}: rule files are named <topic>-rules.md")
+                first = next((l for l in open(os.path.join(r, f), encoding="utf-8")
+                              if l.strip() and not l.lstrip().startswith("<!--")), "")
+                if not first.startswith("# ") or "TODO" in first:
+                    err(f"{rel}: needs an H1 title that isn't TODO")
+
+    ad = os.path.join(root, "content/agents" if element else ".claude/agents")
+    for f in sorted(os.listdir(ad)) if os.path.isdir(ad) else []:
+        if f.endswith(".md") and f != "README.md":
+            fm, _ = read_frontmatter(os.path.join(ad, f))
+            if not fm or not all(k in fm for k in ("name", "description")) or fm.get("name") != f[:-3]:
+                err(f"{os.path.relpath(ad, root)}/{f}: needs frontmatter name (== filename) + description")
+
+    for hd in (["content/hooks"] if element else [".rasa/hooks", ".rasa/local/hooks"]):
+        for r, _, fs in os.walk(os.path.join(root, hd)):
+            for f in fs:
+                p = os.path.join(r, f)
+                if not f.startswith(".") and f != "README.md" and not os.access(p, os.X_OK):
+                    err(f"{os.path.relpath(p, root)}: hook script is not executable")
+
+    models = load_models(root, element)
+    for mname, model in models.items():
+        if "_error" in model:
+            err(model["_error"])
+            continue
+        for k in ("name", "location", "fields"):
+            if k not in model:
+                err(f"stamp model '{mname}': missing '{k}'")
+        if "location" not in model or element:
+            continue
+        loc = model["location"]
+        folder = os.path.join(root, os.path.dirname(loc))
+        suffix = os.path.basename(loc).replace("*", "")
+        for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            if not f.endswith(suffix) or f == "README.md":
+                continue
+            rel = os.path.join(os.path.dirname(loc), f)
+            fm, _ = read_frontmatter(os.path.join(folder, f))
+            if fm is None:
+                err(f"{rel}: record has no stamp (model '{mname}')")
+                continue
+            for field, spec in model.get("fields", {}).items():
+                if field not in fm:
+                    if spec.get("required"):
+                        err(f"{rel}: missing required field '{field}'")
+                elif fm[field] in ("", "TODO") and not spec.get("required"):
+                    continue
+                elif fm[field] in ("TODO", "") and spec.get("required"):
+                    err(f"{rel}: '{field}' is still unfilled")
+                elif not check_value(spec, fm[field]):
+                    err(f"{rel}: '{field}' = {fm[field]!r} is not a valid {spec.get('type', 'string')}")
+            if fm.get("name") and fm["name"] != f[: -len(".md")]:
+                err(f"{rel}: name '{fm['name']}' ≠ filename")
+
+    if not element:
+        agents = os.path.join(root, "AGENTS.md")
+        if os.path.isfile(agents) and ".rasa/BRAIN.md" not in open(agents, encoding="utf-8").read():
+            warn("AGENTS.md doesn't point at .rasa/BRAIN.md — add: 'Before creating any structure, read .rasa/BRAIN.md.'")
+        if not hooks_present(root):
+            warn("session hooks not installed — `.rasa/bin/rasa hooks install` (Claude Code + Codex + git pre-commit)")
+    elif os.path.isfile(os.path.join(root, "bin", "check-manifest")):
+        r = subprocess.run([sys.executable, os.path.join(root, "bin", "check-manifest")],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            err("bin/check-manifest failed:\n" + (r.stdout + r.stderr).strip())
+
+    for w in warns:
+        print(f"warn  {w}")
+    for e in errors:
+        print(f"FAIL  {e}")
+    print(f"{'OK' if not errors else 'FAIL'}  rasa check — {len(errors)} error(s), {len(warns)} warning(s) "
+          f"[{'element' if element else 'project'}: {root}]")
+    return 1 if errors else 0
+
+
+def dir_digest(d):
+    out = []
+    for r, _, fs in os.walk(d):
+        for f in sorted(fs):
+            p = os.path.join(r, f)
+            out.append((os.path.relpath(p, d), open(p, "rb").read()))
+    return sorted(out)
+
+
+# ---------------------------------------------------------------- mirror
+
+def mirror(root, force):
+    """Project skills: .agents/skills is the source, .claude/skills the copy."""
+    src, dst = (os.path.join(root, b) for b in RUNTIME_SKILL_DIRS)
+    if not os.path.isdir(src):
+        print("nothing to mirror")
+        return 0
+    refused = 0
+    for n in sorted(os.listdir(src)):
+        s, d = os.path.join(src, n), os.path.join(dst, n)
+        if not os.path.isdir(s) or n.startswith("."):
+            continue
+        if os.path.isdir(d) and dir_digest(s) == dir_digest(d):
+            continue
+        if os.path.isdir(d) and newest(d) > newest(s) and not force:
+            print(f"refused {n}: .claude/skills/{n} is newer than .agents/skills/{n} — copy your edit "
+                  f"into .agents/skills first, or rerun with --force", file=sys.stderr)
+            refused += 1
+            continue
+        shutil.copytree(s, d, dirs_exist_ok=True)
+        print(f"mirrored {n}")
+    return 3 if refused else 0
+
+
+def newest(d):
+    return max((os.path.getmtime(os.path.join(r, f)) for r, _, fs in os.walk(d) for f in fs), default=0)
+
+
+# ---------------------------------------------------------------- hooks
+
+CORE_HOOKS = [("claude", "SessionStart", ".rasa/hooks/session-start"),
+              ("codex", "SessionStart", ".rasa/hooks/session-start"),
+              ("git", "pre-commit", ".rasa/hooks/pre-commit")]
+
+
+def json_hooks_file(root, runtime):
+    return os.path.join(root, ".claude/settings.json" if runtime == "claude" else ".codex/hooks.json")
+
+
+def hooks_install(root, wanted):
+    for runtime, event, script in wanted:
+        if runtime == "git":
+            gdir = git_hooks_dir(root)
+            if not gdir:
+                print("skip git: not a git repository", file=sys.stderr)
+                continue
+            path = os.path.join(gdir, event)
+            body = f"#!/bin/sh\n{MARK}\nexec \"$(git rev-parse --show-toplevel)/{script}\" \"$@\"\n"
+            if os.path.exists(path) and MARK not in open(path, encoding="utf-8", errors="replace").read():
+                raise Refused(f"{path} exists and isn't rasa-managed — add `{script}` to it by hand")
+            os.makedirs(gdir, exist_ok=True)
+            with open(path, "w") as f:
+                f.write(body)
+            os.chmod(path, 0o755)
+            print(f"git {event} → {script}")
+            continue
+        path = json_hooks_file(root, runtime)
+        data = load_json(path)
+        groups = data.setdefault("hooks", {}).setdefault(event, [])
+        # Claude Code runs hook commands through a shell and sets CLAUDE_PROJECT_DIR.
+        # Codex's docs only promise cwd = session cwd (no shell stated), so its
+        # entry is a plain project-relative path.
+        cmd = f'"$CLAUDE_PROJECT_DIR/{script}"' if runtime == "claude" else script
+        if any(h.get("command") == cmd for g in groups for h in g.get("hooks", [])):
+            print(f"{runtime} {event} → {script} (already)")
+            continue
+        groups.append({"hooks": [{"type": "command", "command": cmd}]})
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+        print(f"{runtime} {event} → {script}" + ("  (Codex: review + trust it with /hooks)" if runtime == "codex" else ""))
+
+
+def hooks_remove(root, wanted):
+    for runtime, event, script in wanted:
+        if runtime == "git":
+            gdir = git_hooks_dir(root)
+            path = os.path.join(gdir, event) if gdir else None
+            if path and os.path.exists(path) and MARK in open(path, encoding="utf-8", errors="replace").read():
+                os.remove(path)
+                print(f"removed git {event}")
+            continue
+        path = json_hooks_file(root, runtime)
+        if not os.path.exists(path):
+            continue
+        data = load_json(path)
+        groups = data.get("hooks", {}).get(event, [])
+        for g in groups:
+            g["hooks"] = [h for h in g.get("hooks", []) if script not in h.get("command", "")]
+        data["hooks"][event] = [g for g in groups if g.get("hooks")]
+        if not data["hooks"][event]:
+            del data["hooks"][event]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+        print(f"removed {runtime} {event} → {script}")
+
+
+def hooks_list(root):
+    for runtime in ("claude", "codex"):
+        data = load_json(json_hooks_file(root, runtime)) if os.path.exists(json_hooks_file(root, runtime)) else {}
+        for event, groups in data.get("hooks", {}).items():
+            for g in groups:
+                for h in g.get("hooks", []):
+                    print(f"{runtime:6} {event:16} {h.get('command')}")
+    gdir = git_hooks_dir(root)
+    for f in sorted(os.listdir(gdir)) if gdir and os.path.isdir(gdir) else []:
+        p = os.path.join(gdir, f)
+        if not f.endswith(".sample") and os.path.isfile(p):
+            tag = "rasa" if MARK in open(p, encoding="utf-8", errors="replace").read() else "other"
+            print(f"git    {f:16} ({tag})")
+
+
+def hooks_present(root):
+    p = json_hooks_file(root, "claude")
+    return os.path.exists(p) and ".rasa/hooks/session-start" in open(p, encoding="utf-8").read()
+
+
+def load_json(path):
+    if not os.path.exists(path):
+        return {}
+    try:
+        return json.load(open(path, encoding="utf-8"))
+    except ValueError as e:
+        die(f"{path} is not valid JSON ({e}); refusing to write it")
+
+
+def git_hooks_dir(root):
+    r = subprocess.run(["git", "-C", root, "rev-parse", "--git-path", "hooks"], capture_output=True, text=True)
+    return os.path.join(root, r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+
+
+# ---------------------------------------------------------------- status
+
+def status(root, element, hook):
+    lines = []
+    if element:
+        m = json.load(open(os.path.join(root, "rasa.json"), encoding="utf-8"))
+        lines.append(f"RasaOS Element repo: {m.get('name')} {m.get('version')} ({m.get('kind')}).")
+        lines.append("Author under content/; `rasa new …` registers files in rasa.json; `rasa check` before tagging.")
+    else:
+        lock_p = os.path.join(root, ".rasa/rasa.lock.json")
+        els = json.load(open(lock_p, encoding="utf-8")).get("elements", []) if os.path.exists(lock_p) else []
+        primary = [e for e in els if e.get("kind") == "tenant"] or [e for e in els if e.get("kind") == "domain"]
+        caps = [e for e in els if e not in primary]
+        who = ", ".join(e["name"] for e in primary) or "no primary Element yet"
+        lines.append(f"RasaOS project — speaks as: {who}.")
+        if caps:
+            lines.append("Capabilities: " + ", ".join(f"{e['name']} {e.get('version', '')}".strip() for e in caps) + ".")
+        n = len([d for d in os.listdir(os.path.join(root, ".agents/skills"))
+                 if not d.startswith(".")]) if os.path.isdir(os.path.join(root, ".agents/skills")) else 0
+        lines.append(f"{n} skill(s). Deployment layer: .rasa/deployment.md. Identity: /whoami.")
+    if element:
+        brain = os.path.normpath(os.path.join(HERE, "..", "BRAIN.md"))
+        lines.append(f"Before creating ANY structure: read {brain} and the rules beside it, then use "
+                     f"`{os.path.realpath(__file__)} new …`. Run `… check` before tagging.")
+    else:
+        lines.append("Before creating ANY structure (skill, script, rule, template, stamp, record, hook, folder): "
+                     "read .rasa/BRAIN.md, then use `.rasa/bin/rasa new …` — never freehand the shape. "
+                     "Run `.rasa/bin/rasa check` after.")
+    text = "\n".join(lines)
+    print(text)  # as a SessionStart hook, Claude Code and Codex both take stdout as context
+    return 0
+
+
+# ---------------------------------------------------------------- main
+
+def main(argv):
+    root, scope = None, None
+    args = []
+    it = iter(argv)
+    for a in it:
+        if a == "--root":
+            root = next(it, None) or die("--root needs a directory", 2)
+        elif a in ("--element", "--project"):
+            scope = a
+        else:
+            args.append(a)
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0 if args else 2
+    root = os.path.abspath(root) if root else find_root(os.getcwd())
+    element = (scope == "--element") if scope else is_element(root)
+    cmd, rest = args[0], args[1:]
+    try:
+        if cmd == "new":
+            new(rest, root, element)
+            return 0
+        if cmd == "check":
+            return check(root, element)
+        if cmd == "mirror":
+            return mirror(root, "--force" in rest)
+        if cmd == "status":
+            return status(root, element, "--hook" in rest)
+        if cmd == "hooks":
+            sub = rest[0] if rest else "list"
+            only = next((rest[i + 1] for i, a in enumerate(rest) if a == "--only" and i + 1 < len(rest)), None)
+            wanted = [h for h in CORE_HOOKS if not only or h[0] == only]
+            if sub == "install":
+                hooks_install(root, wanted)
+            elif sub == "remove":
+                hooks_remove(root, wanted)
+            elif sub == "list":
+                hooks_list(root)
+            else:
+                die("usage: rasa hooks install|list|remove [--only claude|codex|git]", 2)
+            return 0
+        die(f"unknown command '{cmd}' — rasa --help", 2)
+    except Refused as e:
+        print(f"rasa: refused — {e}", file=sys.stderr)
+        return 3
+    except OSError as e:
+        die(str(e))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

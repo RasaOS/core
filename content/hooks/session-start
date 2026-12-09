@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# session-start — SessionStart hook (Claude Code + Codex). Prints a short
+# orientation that both runtimes add to the model's context: who this project
+# is, what is installed, and the rule to read .rasa/BRAIN.md before creating
+# structure. Quiet on failure — a broken hook must never block a session.
+cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+[ -x .rasa/bin/rasa ] && .rasa/bin/rasa status --hook 2>/dev/null || true

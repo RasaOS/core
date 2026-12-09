@@ -1,0 +1,11 @@
+# {{TOPIC}} rules
+
+TODO one paragraph: what this file governs, and when an agent should read it
+("Read this before …"). A rule file that covers everything gets read for
+nothing.
+
+## TODO rule group
+
+- **TODO state the rule.** TODO one line of why. A rule without its reason
+  rots; the next reader can't tell a constraint from an accident.
+- **TODO the next rule.** TODO why.

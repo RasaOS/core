@@ -1,0 +1,12 @@
+{
+  "name": "{{MODEL}}",
+  "description": "TODO — what a {{MODEL}} record is and which skills read it.",
+  "location": "docs/{{MODEL}}s/*.md",
+  "template": "record.md.template",
+  "fields": {
+    "name":    { "type": "string", "required": true,  "description": "kebab-case; equals the filename" },
+    "kind":    { "type": "string", "required": true,  "default": "{{MODEL}}" },
+    "created": { "type": "date",   "required": true },
+    "tags":    { "type": "list",   "required": false }
+  }
+}

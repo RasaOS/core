@@ -4,6 +4,51 @@ Reverse-chronological. Each entry is a version bump.
 
 ---
 
+## 0.3.0 — 2026-12-09
+
+### The authoring layer: how any agent grows a RasaOS brain
+
+- **`rasa` CLI** (`content/bin/rasa` → `.rasa/bin/rasa`). `new
+  skill|script|rule|agent|stamp|record|hook` scaffolds from a template into the
+  right home: project skills go to both `.agents/skills/` and `.claude/skills/`;
+  project-owned rules, stamps, templates and hooks go under `.rasa/local/`. In
+  an Element repo it writes under `content/` and registers the entry in
+  `rasa.json`, putting rules, stamps and hooks in a per-Element subfolder so
+  two Elements can't overwrite each other. Other commands:
+  - `check`: skills, both runtime copies in sync, rules, agents, hooks, stamp
+    models, every record against its model; also `bin/check-manifest` in an
+    Element repo.
+  - `mirror`: copies `.agents/skills/` → `.claude/skills/`; refuses if the
+    `.claude/` copy is newer.
+  - `hooks install|list|remove`: Claude Code `.claude/settings.json`, Codex
+    `.codex/hooks.json`, git `pre-commit`; idempotent.
+  - `status`: the session orientation.
+- **Rules** (→ `.rasa/rules/`): `structure` (where everything lives, who owns
+  it), `authoring` (scaffold → split → stamp → automate → check → record),
+  `script`, `stamp`, `hook`, `output`.
+- **Templates** (→ `.rasa/templates/`): SKILL, script, rule, agent, stamp
+  model, record, hook. A same-named file in `.rasa/local/templates/` overrides
+  one. Literal `TODO-kebab-case-name` placeholders from older Element templates
+  are also filled in.
+- **Stamp models** (→ `.rasa/stamps/`): `decision`, `handoff`. JSON fields with
+  types `string`, `date`, `enum`, `list` and `bool`.
+- **Hooks** (→ `.rasa/hooks/`): `session-start` (Claude Code + Codex, prints
+  `rasa status`) and `pre-commit` (`rasa check`). Installed only on request.
+- **`.rasa/BRAIN.md`**: the always-read map. `AGENTS.md` seed points to it;
+  `CLAUDE.md` seed imports it.
+- **Skills:** `/scaffold` (supersedes the templates' `new-skill`) and `/codify`
+  (now targets `AGENTS.md` / `.rasa/local/rules/` and offers a script or hook
+  for mechanical rules).
+- Verified in scratch projects and a scratch `module-core` copy:
+  - every `rasa new` kind, plus the refusals (exit 3) and usage errors (exit 2);
+  - the check failing on TODO skills, unfilled records and copy drift;
+  - mirror, and its refusal when the `.claude/` copy is newer;
+  - hook install run twice, then removal; the Claude hook run through a shell
+    with `CLAUDE_PROJECT_DIR`, the Codex hook as a plain path;
+  - a commit with a bad record blocked by `pre-commit`, a clean one allowed;
+  - Element-mode registration.
+  - `rasa check` + `check-manifest` + schema validate pass on core itself.
+
 ## 0.2.0 — 2026-12-09
 
 ### Core owns the universal brain layer (canon SA-036)

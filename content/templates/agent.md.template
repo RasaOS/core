@@ -1,0 +1,12 @@
+---
+name: {{NAME}}
+description: TODO — when to dispatch this agent: the concrete conditions that should route a sub-task to it.
+tools: [Read, Grep, Glob]
+---
+
+TODO the agent's system prompt:
+
+- **Role** — the one responsibility this agent has.
+- **Return value** — its final message is the return value; return structured
+  findings, not chat.
+- **Boundaries** — what it must never do. Keep `tools:` least-privilege.

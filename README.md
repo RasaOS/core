@@ -3,124 +3,108 @@
 **Canonical name:** `rasa.core`
 **Repo / folder:** `core`
 **Kind:** `core` (canon Spec §6 — singleton)
-**Contract:** Element Contract v1.3.0
-**Version:** 0.1.0 (Phase 1 shell — content extraction is Phase 2)
-**Status:** First commit. Canon-shaped; content/ empty scaffolds. Phase 2 (separate session) extracts universal content from `rasa.domain.code`.
+**Contract:** Element Contract v1.4.0 (canon SA-036)
+**Version:** 0.2.0
 
 ## What this Element is
 
-The singleton L1 shared foundation every domain + orchestrator
-Element depends on. Per canon Spec §6:
+The singleton foundation every RasaOS Element stands on, and the one place
+the **universal brain layer** lives (canon SA-036). Every RasaOS project, of
+any kind and for any agent runtime, gets from `rasa.core`:
 
-> "Exactly one: `core` (dotted name `rasa.core`). The shared bones
-> every domain and orchestrator depends on. Vocabulary, output
-> styles, stamp definitions, common rules. First-party-only."
+- **`/sync`**: pull upstream changes for every installed Element.
+- **`/promote`**: send a local improvement back to the Element that owns it, as a PR.
+- **`/whoami`**: the project's identity, composed from its primary Element and deployment layer.
+- **`bin/init`**: the reference installer. Any Element can copy it byte-for-byte.
+- **`.rasa/`**: runtime-neutral substrate state.
+- **`AGENTS.md`**: the session contract shared by Claude Code, Codex and any
+  agent that reads `AGENTS.md`.
 
-`rasa.core` is one of two canon **singletons** (the other is
-`rasa.kernel`). The name has no `.identifier` suffix — per Spec §3
-the name regex has an exception: "OR be exactly `rasa.core` /
-`rasa.kernel`."
+`rasa.core` is one of two canon singletons (with `rasa.kernel`); the name has
+no `.identifier` suffix (Spec §3 exception). It depends on nothing.
 
-## What this is NOT
+## What an install lays down
 
-- **Not `rasa.domain.core`** — that's the template every `domain`-kind
-  Element forks from. Different kind, different role. Sister-Element
-  names are coincidentally similar; the concerns are different.
-- **Not a runtime executable** — `rasa.core` ships content
-  (vocabulary, output styles, stamp definitions, common rules) that
-  other Elements install into themselves. It's L1, not L2/L4.
+```
+<project>/
+├── AGENTS.md                       runtime-neutral contract (seeded once, project-owned)
+├── CLAUDE.md                       "@AGENTS.md" + Claude-only lines (seeded once, project-owned)
+├── .claude/skills/{sync,promote,whoami}/   Claude Code reads these
+├── .agents/skills/{sync,promote,whoami}/   Codex + AGENTS.md agents read these (identical)
+└── .rasa/
+    ├── rasa.lock.json              every installed Element: pin, repo, overrides (Spec §10)
+    ├── deployment.md               what this project is, for whom (project-owned)
+    ├── identity/<element>.md       per-Element identity, regenerated every install
+    ├── kit/<repo>/                 pinned upstream clone per Element (gitignored)
+    └── .gitignore                  kit/
+```
 
-## v0.1.0 (Phase 1) — canon-shaped shell
+### How the pieces fit
 
-Phase 1 establishes the canon-required-files (§4) skeleton so the
-Element exists, is discoverable, and validates against
-`bin/check-manifest`. Content extraction is **Phase 2** (separate
-session — see below).
+- **Lockfile.** `.rasa/rasa.lock.json` has one `elements[]` entry per
+  installed Element. Each install **upserts** its own entry and never touches
+  the others. Recorded overrides survive reinstalls, and `bin/init` won't
+  overwrite an overridden file (or its `.agents/` twin).
+- **Identity by role.** The tenant, or failing that the domain, speaks for
+  the project. Modules and `rasa.core` are listed as capabilities and never
+  claim to be the project.
+- **Every runtime.** Skills are written once in the shared `SKILL.md` format
+  (`name` + `description` frontmatter) and installed to both
+  `.claude/skills/` and `.agents/skills/`.
+- **Migration.** Older installers wrote `.claude/rasa.lock.json`,
+  `.claude/rasa-identity.md`, `.claude/rasa-deployment.md` and `kit/<repo>/`.
+  `bin/init` folds these into `.rasa/`. It deletes nothing the project wrote:
+  a filled deployment file is moved, and a `kit/` clone is moved only if its
+  origin matches a lockfile entry.
 
-What v0.1.0 ships:
+## Install
+
+```sh
+/path/to/core/bin/init [target-dir]
+```
+
+## Layout of this repo
 
 ```
 core/
-├── rasa.json                  # kind=core, contract_version=1.3.0, singleton name
-├── VERSION                    # 0.1.0
-├── README.md                  # this file
-├── CLAUDE.md                  # per-repo session contract
-├── CHANGELOG.md               # v0.1.0 entry
-├── LICENSE                    # Apache-2.0 (matches domain-core lineage)
-├── .gitignore
-├── bin/
-│   ├── init                   # canonical installer (from domain-core v1.0)
-│   └── check-manifest         # pure-python validator (from domain-core v1.0)
-├── content/                   # ALL EMPTY in v0.1.0 — Phase 2 populates
-│   ├── skills/.gitkeep
-│   ├── rules/.gitkeep
-│   └── agents/.gitkeep
-└── seed/
-    ├── CLAUDE.md.template
-    └── rasa.lock.json.template
+├── rasa.json · VERSION · README.md · CLAUDE.md · CHANGELOG.md · LICENSE
+├── bin/init                 reference installer (SA-036 SC-006)
+├── bin/check-manifest       every tracked content/ + seed/ file is registered
+├── content/skills/{sync,promote,whoami}/SKILL.md
+├── content/rules/           Phase 2 (empty)
+├── content/agents/          Phase 2 (empty)
+└── seed/{AGENTS.md,CLAUDE.md,deployment.md}.template
 ```
 
-## Phase 2 — content extraction (separate session, not started)
+## Next: Phase 2, the universal rules and skills
 
-The actual value of `rasa.core` comes from extracting universal
-content from `rasa.domain.code` (which has ~80 skills and ~27 root
-rule files — a mix of engineering-specific and genuinely universal)
-into this Element, then updating `rasa.domain.code` + `rasa.domain.legal`
-+ future domain/orchestrator Elements to `requires.elements: [rasa.core]`.
+The remaining universal layer still ships inside the templates
+(`domain-core`, `module-core`) and `rasa.domain.code`. It moves here together,
+because the pieces depend on each other:
 
-**Phase 2 extraction candidates** (to evaluate when the work starts):
+- skills `handoff`, `resume`, `codify`, `onboard`, `new-skill`, `update-docs`
+- rules `output-rules`, `authoring-rules`, `contract-rules`, plus the
+  `SKILL.md` template and `bin/check-shape` that `new-skill` relies on
+- from `domain-code`, after a per-file read: `craft-rules`, `stamps`,
+  `vocabulary`, `output-styles`, `autonomy-rules`, `secrets-rules`, and skills
+  such as `save`, `audit`, `lessons`, `decision`
 
-From `rasa.domain.code/content/`:
-- **`vocabulary.md`** → universal (kit term definitions; should be canon-cited not duplicated)
-- **`output-rules.md` + `output-styles.md`** → universal (34 output templates)
-- **`stamps.md`** → universal (YAML frontmatter schemas)
-- ~~**`task-rules.md`** → mostly universal (engineering-flavored examples; could generalize)~~ **SUPERSEDED 2026-06-18** — task management shipped as the opt-in Element `rasa.module.tasks` (the first `module`-kind Element), distilled from domain-code with a domain-defined done-gate. It is NOT core content: core is mandatory-for-all, and task management is opt-in per parent. See `~/rAI/rasa-os/elements/module-tasks/`.
-- **`craft-rules.md`** → universal (build-it-right discipline)
-- **`environment-rules.md`** → universal (env-var stamp model)
-- **Skills folder candidates:** `audit/`, `save/`, `handoff/`, `bookmarks/`, `glossary/`, `peer-review/`, `stuck/` — review case-by-case
-- **Agents:** `code-reviewer/`, `doc-scanner/` may be too engineering-specific — defer
-
-From `rasa.domain.code/seed/`:
-- Most templates (CLAUDE.md, AUDIT.md, PHASES.md, ROADMAP.md, RELEASES.md, MIGRATIONS.md, ENV.md, TESTS.md, environments.json, pact, bookmarks, playlists, runtime templates, test templates) are mostly universal — could become `seed-with-substitution` candidates if that policy lands.
-
-**NOT extraction candidates** (stay in domain-code):
-- iOS-specific: `ios-task-rules.md`, `ios-conventions.md`, `skills/ios-release/`
-- Web-specific: `web-task-rules.md`, `web-conventions.md`
-- Build pipeline (`content/build/`, `content/tests/`) — engineering-specific scaffolding
-- Pipeline + migration + git-flow rules — engineering-specific
-- ~70 of the 80 skill folders — engineering-specific
-
-The extraction work needs careful per-file judgment. Better as a
-dedicated session.
-
-## How forks consume this
-
-When Phase 2 lands, downstream Elements will:
+After that, the templates drop their copies of `sync`, `promote` and `whoami`
+and declare:
 
 ```json
-{
-  "name": "rasa.domain.legal",
-  "kind": "domain",
-  "requires": {
-    "elements": [
-      { "name": "rasa.core", "version": ">=0.2.0" }
-    ]
-  }
-}
+"requires": { "elements": [ { "name": "rasa.core", "version": ">=0.2.0" } ] }
 ```
 
-Their `bin/init` (or the kernel ElementManager at runtime) resolves
-the dependency, pulls `rasa.core`'s content alongside their own.
+Under SA-036 SC-001, no other Element may ship a skill whose name collides with
+a core skill.
 
 ## See also
 
-- Canon Spec §6 — the `core` kind definition (singleton)
-- Canon Spec §3 — name regex singleton exception
-- Canon Spec Part X §50 (SA-015) — multi-instance Element model (core is EXCLUDED from multi-instance per "first-party-only + exactly one")
-- `~/rAI/rasa-os/elements/domain-core/` — the template this Element used as structural baseline (note: `rasa.domain.core` is a sister, NOT a parent — different kinds)
-- `~/rAI/rasa-os/elements/domain-code/` — source of Phase 2 extraction candidates
-- `~/rAI/rasa-os/canon/AUDIT.md` 2026-05-24 — this Element's authoring
+- Canon `tasks/done/SA-036-core-owns-the-brain-layer.md`: the amendment.
+- Canon Spec §6 (the `core` kind) and §10 (lockfile).
+- `RasaOS/rasa-tenant` `docs/audits/2026-12-09-rasa-core/`: the audit that led here.
 
 ## License
 
-Apache 2.0. Same convention as `rasa.domain.core` v1.0+, `rasa.domain.code`, `rasa.domain.legal`, claude-kit lineage.
+Apache 2.0.

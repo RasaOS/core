@@ -1,7 +1,6 @@
 # CLAUDE.md — `rasa.core`
 
-> **Who you are (SA-025).** `rasa.core` — the RasaOS L1 shared foundation every Element depends on. Substrate: **RasaOS**; role: **core**. On install `bin/init` renders this into `.claude/rasa-identity.md`; `/whoami` composes the full identity with the project's deployment layer.
-
+> **Who you are (SA-036).** `rasa.core` — the RasaOS foundation and sole owner of the universal brain layer (`/sync`, `/promote`, `/whoami`, the reference `bin/init`, `.rasa/` state, the `AGENTS.md` contract). On install `bin/init` writes `.rasa/identity/rasa.core.md`; core is a capability and never speaks for a project.
 
 Per-repo working contract for Claude sessions opened inside this
 folder. Extends `~/.claude/CLAUDE.md` and the workspace
@@ -25,24 +24,26 @@ Two distinct levels:
   `requires.elements: [rasa.core]` and inherit universal content.
   Their work isn't this Element's concern.
 
-## v0.1.0 → v0.2.0 (Phase 2 plan)
+## Where it stands (v0.2.0)
 
-v0.1.0 is the canon-shaped Phase 1 SHELL — content/ scaffolds are
-empty. v0.2.0 lands the Phase 2 extraction from
-`rasa.domain.code/content/` (vocabulary, output-styles, stamps,
-universal rules). v0.2.0 will:
+v0.2.0 shipped the sync / identity / runtime layer under canon SA-036: the
+multi-Element lockfile, `.rasa/` state, per-Element identity, skills mirrored
+to `.agents/skills/`, and the `AGENTS.md` + `CLAUDE.md` seeds. See `README.md`.
 
-1. Move/copy universal content from domain-code/content/ → core/content/
-2. Add elements to rasa.json#element.files[] (change policy from opt-in to directory-mirror)
-3. Bump rasa.core version 0.1.0 → 0.2.0 (minor — new content category)
-4. Then in domain-code: declare `requires.elements: [rasa.core@>=0.2.0]`, remove the moved files from domain-code's own rasa.json
-5. Bump domain-code accordingly + ship
-6. Same for domain-legal
-7. AUDIT entries documenting the extraction + dependency declaration
+**Next, Phase 2:** move the universal skills (`handoff`, `resume`, `codify`,
+`onboard`, `new-skill`, `update-docs`) and the rules they depend on
+(`output-rules`, `authoring-rules`, `contract-rules`, the SKILL template,
+`bin/check-shape`) out of the templates, then read `domain-code`'s rules file
+by file. After that, the templates drop their `sync`/`promote`/`whoami`
+copies and `require` `rasa.core`.
 
-Phase 2 is its own session. Get a fresh dedicated context for it —
-the per-file judgment ("is this universal or engineering-specific?")
-benefits from a clean focus.
+## Runtime neutrality
+
+Everything here serves every agent runtime, not just Claude Code. Skills use
+the shared `SKILL.md` format (`name` + `description` frontmatter) and install
+to both `.claude/skills/` and `.agents/skills/`. Substrate state goes in
+`.rasa/`, never in a runtime's folder. Project rules go in `AGENTS.md`;
+`CLAUDE.md` only imports it.
 
 ## Source of truth
 
@@ -66,6 +67,12 @@ benefits from a clean focus.
   Per the manifest-driven install discipline (canon ELEMENT_CONTRACT
   §7) + `bin/check-manifest` validation. Every file under content/
   + seed/ MUST be registered.
+- **Don't let another Element ship a core skill name** (SA-036 SC-001). If a
+  fork needs different `/sync` behavior, it gets a different name.
+- **Don't write substrate state into `.claude/`.** It goes in `.rasa/` so
+  every runtime can see it.
+- **Keep `bin/init` generic.** It is copied byte-for-byte into other
+  Elements (SC-006). No core-specific logic.
 - **Don't conflate with `rasa.domain.core`.** Different kind (core
   vs domain); different role (singleton dependency vs domain
   template). They're sisters by naming coincidence only.

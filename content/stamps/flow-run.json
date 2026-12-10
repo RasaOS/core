@@ -1,0 +1,14 @@
+{
+  "name": "flow-run",
+  "description": "One run of a flow. The log table in the body is the state: rasa flow appends to it; nothing else edits it.",
+  "location": ".rasa/local/runs/*.md",
+  "template": "record.md.template",
+  "fields": {
+    "name":    { "type": "string", "required": true, "description": "<flow>-<slug>; equals the filename" },
+    "kind":    { "type": "string", "required": true, "default": "flow-run" },
+    "flow":    { "type": "string", "required": true },
+    "created": { "type": "date",   "required": true },
+    "status":  { "type": "enum",   "required": true, "values": ["active", "complete", "abandoned"], "default": "active" },
+    "current": { "type": "string", "required": false }
+  }
+}

@@ -39,6 +39,14 @@ Reverse-chronological. Each entry is a version bump.
 - **Skills:** `/scaffold` (supersedes the templates' `new-skill`) and `/codify`
   (now targets `AGENTS.md` / `.rasa/local/rules/` and offers a script or hook
   for mechanical rules).
+- **`rasa check` judges only what the project owns.** It shape-checks project
+  skills (`.agents/skills/`) and project rules (`.rasa/local/rules/`). Skills
+  shipped by an installed Element, which the check finds through its kit
+  clone, belong to that Element's own release gate. Skills that exist only in
+  `.claude/skills/` (from an Element whose installer predates 0.2) get one
+  summary warning. Without this, a project using `domain-code` failed the
+  check with 280 errors and its pre-commit hook would have blocked every
+  commit.
 - Verified in scratch projects and a scratch `module-core` copy:
   - every `rasa new` kind, plus the refusals (exit 3) and usage errors (exit 2);
   - the check failing on TODO skills, unfilled records and copy drift;

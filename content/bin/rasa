@@ -312,14 +312,20 @@ def check(root, element):
     errors, warns = [], []
     err, warn = errors.append, warns.append
 
-    skill_bases = ["content/skills"] if element else list(RUNTIME_SKILL_DIRS)
+    # In a project, only project-owned skills are judged here. A skill an
+    # installed Element ships is that Element's to gate (its own release
+    # checks); failing someone's commit over it would make the hook useless.
+    managed = set() if element else element_skill_names(root)
+    # .agents/skills is the source for project skills; .claude/skills copies
+    # are compared in the twin check below.
+    skill_bases = ["content/skills"] if element else [RUNTIME_SKILL_DIRS[0]]
     for base in skill_bases:
         bd = os.path.join(root, base)
         if not os.path.isdir(bd):
             continue
         for name in sorted(os.listdir(bd)):
             d = os.path.join(bd, name)
-            if not os.path.isdir(d) or name.startswith("."):
+            if not os.path.isdir(d) or name.startswith(".") or name in managed:
                 continue
             sk = os.path.join(d, "SKILL.md")
             if not os.path.isfile(sk):
@@ -341,17 +347,24 @@ def check(root, element):
                 if f.endswith((".sh", ".py")) and not os.access(os.path.join(d, f), os.X_OK):
                     err(f"{base}/{name}/{f}: script is not executable")
 
-    if not element:  # every skill exists identically for every runtime
+    if not element:  # every project skill exists identically for every runtime
         a, c = (os.path.join(root, b) for b in RUNTIME_SKILL_DIRS)
-        names = set(os.listdir(a) if os.path.isdir(a) else []) | set(os.listdir(c) if os.path.isdir(c) else [])
-        for n in sorted(x for x in names if not x.startswith(".")):
-            pa, pc = os.path.join(a, n), os.path.join(c, n)
-            if not os.path.isdir(pa) or not os.path.isdir(pc):
-                err(f"skill '{n}' exists for only one runtime — `rasa mirror` (project skill) or reinstall its Element")
-            elif dir_digest(pa) != dir_digest(pc):
-                err(f"skill '{n}' differs between .agents/skills and .claude/skills — reconcile, then `rasa mirror`")
+        la = {x for x in (os.listdir(a) if os.path.isdir(a) else []) if not x.startswith(".")}
+        lc = {x for x in (os.listdir(c) if os.path.isdir(c) else []) if not x.startswith(".")}
+        for n in sorted(la):
+            report = warn if n in managed else err
+            if n not in lc:
+                report(f"skill '{n}' is missing from .claude/skills — `rasa mirror`")
+            elif dir_digest(os.path.join(a, n)) != dir_digest(os.path.join(c, n)):
+                report(f"skill '{n}' differs between .agents/skills and .claude/skills — reconcile, then `rasa mirror`")
+        claude_only = sorted(lc - la)
+        if claude_only:
+            warn(f"{len(claude_only)} skill(s) exist only in .claude/skills, so Codex and other agents can't "
+                 f"see them (installed by an Element whose installer predates rasa.core 0.2, or made by hand): "
+                 f"{', '.join(claude_only[:8])}{' …' if len(claude_only) > 8 else ''}. Reinstall the Element "
+                 f"with a current bin/init, or move a hand-made one with `rasa new skill` + copy.")
 
-    for rd in (["content/rules"] if element else [".rasa/rules", ".rasa/local/rules"]):
+    for rd in (["content/rules"] if element else [".rasa/local/rules"]):
         for r, _, fs in os.walk(os.path.join(root, rd)):
             if os.path.relpath(r, root).startswith(".rasa/local") and rd == ".rasa/rules":
                 continue  # scanned as its own entry
@@ -433,6 +446,17 @@ def check(root, element):
     print(f"{'OK' if not errors else 'FAIL'}  rasa check — {len(errors)} error(s), {len(warns)} warning(s) "
           f"[{'element' if element else 'project'}: {root}]")
     return 1 if errors else 0
+
+
+def element_skill_names(root):
+    """Skills shipped by installed Elements, read from their pinned kit clones."""
+    names = set()
+    kit = os.path.join(root, ".rasa", "kit")
+    for repo in os.listdir(kit) if os.path.isdir(kit) else []:
+        sd = os.path.join(kit, repo, "content", "skills")
+        if os.path.isdir(sd):
+            names |= {n for n in os.listdir(sd) if os.path.isdir(os.path.join(sd, n))}
+    return names
 
 
 def dir_digest(d):

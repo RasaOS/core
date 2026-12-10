@@ -7,7 +7,7 @@ if you can't name the home, the thing isn't designed yet.
 ## Two owners, never mixed
 
 - **Substrate (managed by installed Elements):** `.rasa/rules/`,
-  `.rasa/templates/`, `.rasa/stamps/`, `.rasa/hooks/`, `.rasa/flows/`, `.rasa/bin/`,
+  `.rasa/templates/`, `.rasa/stamps/`, `.rasa/hooks/`, `.rasa/flows/`, `.rasa/functions/`, `.rasa/bin/`,
   `.rasa/identity/`, `.rasa/kit/`, `.rasa/rasa.lock.json`, and the skills
   Elements install. Don't hand-edit; `/sync` updates them. A local change you
   mean to keep is recorded as an override (`/sync` offers it); one that should
@@ -31,6 +31,8 @@ if you can't name the home, the thing isn't designed yet.
 | Subagent | `.claude/agents/<name>.md` | `content/agents/` |
 | Flow | `.rasa/local/flows/<name>/FLOW.md` | `content/flows/<name>/FLOW.md` |
 | Flow run | `.rasa/local/runs/<flow>-<slug>.md` (written by `rasa flow` only) | — |
+| Function | `.rasa/local/functions/<name>/` (`function.json` + `run`) | `content/functions/<name>/` |
+| Function run log | `.rasa/log/functions.jsonl` (gitignored, written by `rasa fn` only) | — |
 | Project contract | `AGENTS.md` (all agents), `CLAUDE.md` (imports it) | `CLAUDE.md` / `AGENTS.md` at repo root |
 
 ## Folder rules

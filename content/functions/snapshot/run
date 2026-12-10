@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# snapshot — save the working tree (untracked files included, .gitignore respected)
+# to refs/rasa/snapshots/<UTC stamp>, without changing the tree, the index, HEAD
+# or any branch. Skips when nothing changed since HEAD or the last snapshot.
+# A RasaOS function: deterministic, no AI. Triggered on Stop (after each agent
+# turn) once `rasa fn hooks` registers it; callable from the CLI and canvas.
+# Restore by hand: git checkout <ref> -- .   (or: git diff HEAD <ref>)
+set -euo pipefail
+
+action="${RASA_ARG_ACTION:-save}"
+keep="${RASA_ARG_KEEP:-50}"
+prefix="refs/rasa/snapshots"
+
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "snapshot: not a git repository" >&2; exit 3; }
+
+case "$action" in
+  list)
+    git for-each-ref --sort=-refname --format='%(refname:short)  %(objectname:short)  %(contents:subject)' "$prefix"
+    ;;
+  save)
+    git rev-parse --verify -q HEAD >/dev/null || { echo "snapshot: no commits yet" >&2; exit 3; }
+    index="$(mktemp -u "${TMPDIR:-/tmp}/rasa-snapshot-index.XXXXXX")"
+    trap 'rm -f "$index"' EXIT
+    export GIT_INDEX_FILE="$index"    # a private index: the real one is never touched
+    git read-tree HEAD
+    git add -A
+    tree="$(git write-tree)"
+    unset GIT_INDEX_FILE
+    if [ "$tree" = "$(git rev-parse 'HEAD^{tree}')" ]; then echo "clean — nothing to save"; exit 0; fi
+    last="$(git for-each-ref --sort=-refname --count=1 --format='%(objectname)' "$prefix")"
+    if [ -n "$last" ] && [ "$(git rev-parse "$last^{tree}")" = "$tree" ]; then echo "unchanged since last snapshot"; exit 0; fi
+    commit="$(git commit-tree "$tree" -p HEAD -m "rasa snapshot (${RASA_SOURCE:-cli})")"
+    ref="$prefix/$(date -u +%Y%m%dT%H%M%SZ)"
+    n=1; base="$ref"
+    while git rev-parse -q --verify "$ref" >/dev/null; do n=$((n + 1)); ref="$base-$n"; done   # same second
+    git update-ref "$ref" "$commit"
+    git for-each-ref --sort=-refname --format='%(refname)' "$prefix" | tail -n "+$((keep + 1))" \
+      | while read -r old; do git update-ref -d "$old"; done
+    echo "$ref $commit"
+    ;;
+esac

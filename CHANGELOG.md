@@ -4,6 +4,44 @@ Reverse-chronological. Each entry is a version bump.
 
 ---
 
+## 0.5.0 — 2026-12-09
+
+### Functions: deterministic automations with no AI, for CLI, hooks and canvas
+
+- **`function.json` + `run`** in `.rasa/local/functions/<name>/` (Elements:
+  `content/functions/` → `.rasa/functions/<repo>/`). `function.json` holds
+  `name`, `description`, `label`, `run`, typed `args` (`string`, `int`, `bool`,
+  `enum`), `timeout`, `triggers`, `gate`, `expose.canvas`.
+  `rasa new function <name>` scaffolds it.
+- **`rasa fn list | show | run | trigger | hooks | canvas`.**
+  - `run` validates args, then executes with `RASA_ARG_*` + JSON stdin and a
+    timeout, and logs to `.rasa/log/functions.jsonl` (gitignored).
+    `--json` / `--stdin` is the machine contract for the kernel and other
+    callers.
+  - `trigger <Event>` runs every function for that event. Only `gate`
+    functions can block.
+  - `hooks` writes one wrapper per event, registers it for Claude Code, Codex
+    or git, and removes stale ones. It never removes core's pre-commit hook.
+  - `canvas` prints the `fn:<name>` button and `html-embed` snippet, and
+    refuses functions not exposed to canvas.
+- Core's `pre-commit` hook now also runs `rasa fn trigger git:pre-commit`.
+- **`snapshot`** (core function): the working tree, untracked files included,
+  saved to `refs/rasa/snapshots/<stamp>` through a private index. Skips when
+  unchanged, adds a suffix when two land in the same second, prunes to `keep`,
+  and is triggered on `Stop`.
+- `function-rules.md`; templates `function.json.template` and
+  `function-run.template`; `rasa check` validates functions and duplicates;
+  `rasa status` lists them.
+- Verified in scratch repos:
+  - `snapshot`: save, unchanged, same-second, prune, list; tree, index and
+    branch left untouched.
+  - Arg refusals: bad enum, unknown arg, bad int.
+  - The JSON stdin/stdout contract.
+  - Canvas exposure refusal; a TODO template flagged.
+  - Hooks: `post-commit` and `Stop` (through Claude's command form) firing
+    functions; a `gate` function blocking a commit while a clean one passes.
+  - Timeout kill; stale-wrapper removal that keeps core's pre-commit hook.
+
 ## 0.4.0 — 2026-12-09
 
 ### Flows: ordered, gated sequences of skills

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# {{NAME}} — TODO one-line purpose. A RasaOS function: deterministic, no AI.
+#
+# Called by `rasa fn run {{NAME}}`, by hooks (`rasa fn trigger`), and by canvas
+# buttons (`fn:{{NAME}}`). Same contract every time:
+#   args   env RASA_ARG_<NAME> (validated against function.json before this runs)
+#   stdin  {"fn", "args", "source", "event"} as JSON, if you need the hook event
+#   env    RASA_FN, RASA_SOURCE (cli | hook:<Event> | canvas | api), RASA_ROOT (cwd)
+#   stdout the result · stderr diagnostics · exit 0 ok, 1 error, 2 usage, 3 refused
+# Never prompt. Never call a model. Keep it fast if a hook triggers it.
+set -euo pipefail
+
+example="${RASA_ARG_EXAMPLE:-}"
+
+echo "TODO: implement {{NAME}} (example=$example, source=$RASA_SOURCE)"

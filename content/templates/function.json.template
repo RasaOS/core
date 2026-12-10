@@ -1,0 +1,13 @@
+{
+  "name": "{{NAME}}",
+  "description": "TODO — what this function does, in one line. It runs with no AI.",
+  "label": "TODO button label",
+  "run": "run",
+  "args": {
+    "example": { "type": "string", "required": false, "default": "", "description": "TODO — or delete; types: string, int, bool, enum (+ values)" }
+  },
+  "timeout": 60,
+  "triggers": [],
+  "gate": false,
+  "expose": { "canvas": false }
+}

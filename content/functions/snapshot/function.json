@@ -1,0 +1,14 @@
+{
+  "name": "snapshot",
+  "description": "Save the whole working tree, untracked files included, as a git snapshot ref without touching the tree, the index or any branch. `action=list` shows saved snapshots.",
+  "label": "Save snapshot",
+  "run": "run",
+  "args": {
+    "action": { "type": "enum", "values": ["save", "list"], "default": "save" },
+    "keep":   { "type": "int", "default": 50, "description": "snapshots kept; older ones are pruned on save" }
+  },
+  "timeout": 30,
+  "triggers": ["Stop"],
+  "gate": false,
+  "expose": { "canvas": true }
+}

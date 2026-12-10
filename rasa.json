@@ -2,13 +2,13 @@
   "$schema": "https://rasa-os.github.io/schema/rasa.schema.v1.json",
   "contract_version": "1.4.0",
   "name": "rasa.core",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "kind": "core",
   "aliases": [
     "core",
     "rasa-core"
   ],
-  "description": "RasaOS · Core. The singleton L1 foundation every Element stands on (canon Spec §6: exactly one core, dotted name rasa.core). Per canon SA-036 it is the SOLE shipper of the universal brain layer: the /sync, /promote and /whoami skills, the reference bin/init, the runtime-neutral substrate state under .rasa/ (multi-Element lockfile, pinned kit clones, per-Element identity, deployment layer), and the AGENTS.md session contract shared by Claude Code, Codex and other agent loops. Other Elements declare requires.elements: [rasa.core] instead of shipping copies. v0.3.0 adds the authoring layer: the `rasa` CLI (new / check / mirror / hooks / status), templates, stamp models, rules for structure, authoring, scripts, stamps, hooks and output, the session-start and pre-commit hooks for Claude Code, Codex and git, .rasa/BRAIN.md, the /scaffold and /codify skills, and (0.4.0) flows — ordered, gated sequences of skills with run records, run by /flow, so any agent in any RasaOS project grows the brain the same way.",
+  "description": "RasaOS · Core. The singleton L1 foundation every Element stands on (canon Spec §6: exactly one core, dotted name rasa.core). Per canon SA-036 it is the SOLE shipper of the universal brain layer: the /sync, /promote and /whoami skills, the reference bin/init, the runtime-neutral substrate state under .rasa/ (multi-Element lockfile, pinned kit clones, per-Element identity, deployment layer), and the AGENTS.md session contract shared by Claude Code, Codex and other agent loops. Other Elements declare requires.elements: [rasa.core] instead of shipping copies. v0.3.0 adds the authoring layer: the `rasa` CLI (new / check / mirror / hooks / status), templates, stamp models, rules for structure, authoring, scripts, stamps, hooks and output, the session-start and pre-commit hooks for Claude Code, Codex and git, .rasa/BRAIN.md, the /scaffold and /codify skills, and (0.4.0) flows — ordered, gated sequences of skills with run records, run by /flow, and (0.5.0) functions — deterministic, no-AI automations callable from the CLI, hooks and canvas buttons, so any agent in any RasaOS project grows the brain the same way.",
   "source": {
     "repo": "https://github.com/RasaOS/core",
     "branch": "main"
@@ -81,13 +81,13 @@
         "from": "content/bin/",
         "to": ".rasa/bin/",
         "policy": "directory-mirror",
-        "note": "The rasa CLI: new / check / mirror / hooks / flow / status."
+        "note": "The rasa CLI: new / check / mirror / hooks / flow / fn / status."
       },
       {
         "from": "content/rules/",
         "to": ".rasa/rules/",
         "policy": "directory-mirror",
-        "note": "structure, authoring, script, stamp, hook, flow and output rules."
+        "note": "structure, authoring, script, stamp, hook, flow, function and output rules."
       },
       {
         "from": "content/templates/",
@@ -106,6 +106,12 @@
         "to": ".rasa/flows/",
         "policy": "directory-mirror",
         "note": "Core flows (grow-skill). Elements install theirs under .rasa/flows/<repo>/."
+      },
+      {
+        "from": "content/functions/",
+        "to": ".rasa/functions/",
+        "policy": "directory-mirror",
+        "note": "Core functions (snapshot). Elements install theirs under .rasa/functions/<repo>/."
       },
       {
         "from": "content/hooks/",

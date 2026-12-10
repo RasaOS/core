@@ -12,6 +12,7 @@ and don't freehand the shape.
 | `agent.md.template` | `agent <name>` | `.claude/agents/<name>.md` | `content/agents/` |
 | `stamp.json.template` | `stamp <model>` | `.rasa/local/stamps/<model>.json` | `content/stamps/` |
 | `record.md.template` | `record <model> <name>` | the model's `location` | — |
+| `FLOW.md.template` | `flow <name>` | `.rasa/local/flows/<name>/FLOW.md` | `content/flows/<name>/` |
 | `hook.sh.template` | `hook <name> --event <E>` | `.rasa/local/hooks/<name>` + registered | `content/hooks/` |
 
 A project or Element can override any template by putting a file with the same

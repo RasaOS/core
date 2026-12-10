@@ -4,6 +4,36 @@ Reverse-chronological. Each entry is a version bump.
 
 ---
 
+## 0.4.0 — 2026-12-09
+
+### Flows: ordered, gated sequences of skills
+
+- **`FLOW.md`**: steps are `### <n>. <id>` headings with `skill`, `needs`
+  (default: the previous step), `done when`, `evidence`
+  (`required`/`optional`), `approval` (`none`/`person`), `optional`. New
+  template `FLOW.md.template`; `rasa new flow <name>`.
+- **`rasa flow`** `list | show | start | status | done | skip | abandon`. A run
+  is a `flow-run` stamped record at `.rasa/local/runs/<flow>-<slug>.md`; its
+  log table is the state.
+  - `done` refuses (exit 3) when a prerequisite isn't closed, required
+    evidence is missing, or an approval step lacks `--approved-by`.
+  - `skip` is allowed for optional steps; any other step needs `--override`,
+    and every override is logged.
+- **`rasa check`** validates flows (name = folder, description, unique ids,
+  prerequisites that point to earlier steps, installed skills, no TODO gates)
+  and reports a flow defined twice.
+- **`rasa status` / session-start** list the available flows and every active
+  run with its next step.
+- **`/flow`** skill (run, resume, list); **`flow-rules.md`**; **`flow-run`**
+  stamp model; core flow **`grow-skill`** (design → scaffold → script → check
+  → record). Element flows install to `.rasa/flows/<repo>/`.
+- Verified in scratch projects:
+  - a full `grow-skill` run, including out-of-order and missing-evidence
+    refusals, parallel next steps, skip rules and completion;
+  - an approval step refused without `--approved-by`, and an override logged;
+  - an invalid flow caught by `check` and refused by `start`;
+  - the session-start line showing the active run.
+
 ## 0.3.0 — 2026-12-09
 
 ### The authoring layer: how any agent grows a RasaOS brain

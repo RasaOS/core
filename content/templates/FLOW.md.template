@@ -1,0 +1,37 @@
+---
+name: {{NAME}}
+description: TODO — what this flow gets done end to end, when to run it, and 3–5 phrases that should start it ("/flow {{NAME}}", "TODO phrase"). Agents route on this text.
+---
+
+# {{NAME}} flow
+
+TODO one paragraph: the outcome, who runs it, and what "complete" means.
+
+Run it with `/flow {{NAME}}`. Every step is closed with
+`.rasa/bin/rasa flow done <run> <step> --evidence "…"`; the CLI refuses a step
+whose `needs` aren't closed, or one without evidence.
+
+## Steps
+
+### 1. TODO-first-step
+- skill: /TODO-skill
+- done when: TODO the observable condition that closes this step
+- evidence: required
+
+TODO guidance for this step (optional prose the agent reads before starting it).
+
+### 2. TODO-second-step
+- skill: /TODO-skill
+- needs: TODO-first-step
+- done when: TODO
+- evidence: required
+- approval: none
+
+<!-- Step fields (all optional except "done when"):
+  skill:     /name of the skill that does the step; omit for a manual step
+  needs:     comma-separated earlier step ids (default: the previous step; "none" = no prerequisite)
+  done when: the gate — what must be true to close it
+  evidence:  required (default) | optional — what proves it (a path, PR, test output)
+  approval:  none (default) | person — a person must approve; closed with --approved-by
+  optional:  true | false (default) — can be skipped with a reason
+-->

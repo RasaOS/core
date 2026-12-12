@@ -1465,7 +1465,9 @@ def status(root, element, hook):
     else:
         lock_p = os.path.join(root, ".rasa/rasa.lock.json")
         els = json.load(open(lock_p, encoding="utf-8")).get("elements", []) if os.path.exists(lock_p) else []
-        primary = [e for e in els if e.get("kind") == "tenant"] or [e for e in els if e.get("kind") == "domain"]
+        own = manifest(root)  # a tenant folder is its own primary Element (canon SA-018); it isn't in the lockfile
+        primary = ([{"name": own["name"], "kind": "tenant"}] if own.get("kind") == "tenant" else []) \
+            or [e for e in els if e.get("kind") == "tenant"] or [e for e in els if e.get("kind") == "domain"]
         caps = [e for e in els if e not in primary]
         who = ", ".join(e["name"] for e in primary) or "no primary Element yet"
         lines.append(f"RasaOS project — speaks as: {who}.")

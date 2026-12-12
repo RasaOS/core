@@ -1361,7 +1361,7 @@ def check_corpora(root, element, err, warn):
                         err(f"rasa.json: rasa.corpora entry {u!r} needs a kebab-case name")
                     elif not u.get("purpose") or str(u["purpose"]).startswith("TODO"):
                         err(f"rasa.json: rasa.corpora '{u['name']}' — purpose missing or still TODO")
-        elif uses:
+        elif uses and kind != "core":  # rasa.tenant.core is a core-kind tenant brain (SA-023 FD-003)
             warn(f"rasa.json: rasa.corpora is for tenants, domains, roles and modules, not a {kind}")
         if kind == "corpus" and not os.path.isfile(os.path.join(root, "corpus.json")):
             err("kind corpus but no corpus.json at the repo root (SA-038 CO-003)")

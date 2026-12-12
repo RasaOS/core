@@ -1385,8 +1385,8 @@ def check_corpora(root, element, err, warn):
     if not element:
         for brain, cname, _ in declared_corpora(root):
             if cname not in found:
-                warn(f"{brain} uses corpus '{cname}', which isn't here — install rasa.corpus.{cname} "
-                     f"or `.rasa/bin/rasa new corpus {cname}` (SA-038 CO-001)")
+                warn(f"{brain} uses corpus '{cname}', which isn't here — run {brain}'s setup skill if it builds one, "
+                     f"install rasa.corpus.{cname}, or `.rasa/bin/rasa new corpus {cname}` (SA-038 CO-001)")
 
 
 def new_corpus(root, element, name):
@@ -1488,7 +1488,7 @@ def status(root, element, hook):
                          + " — `.rasa/bin/rasa corpus show <name>`; cite entries as corpus:<name>/<id>.")
         if missing:
             lines.append("Corpora a brain here uses but this project lacks: " + ", ".join(missing)
-                         + " — offer to install or `rasa new corpus <name>`.")
+                         + " — offer the owning brain's setup skill, an install, or `rasa new corpus <name>`.")
         for run in active_runs(root):
             try:
                 _, fm, log = load_run(root, run)

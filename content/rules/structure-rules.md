@@ -8,12 +8,12 @@ if you can't name the home, the thing isn't designed yet.
 
 - **Substrate (managed by installed Elements):** `.rasa/rules/`,
   `.rasa/templates/`, `.rasa/stamps/`, `.rasa/hooks/`, `.rasa/flows/`, `.rasa/functions/`, `.rasa/bin/`,
-  `.rasa/identity/`, `.rasa/kit/`, `.rasa/rasa.lock.json`, and the skills
+  `.rasa/identity/`, `.rasa/kit/`, `.rasa/corpora/`, `.rasa/rasa.lock.json`, and the skills
   Elements install. Don't hand-edit; `/sync` updates them. A local change you
   mean to keep is recorded as an override (`/sync` offers it); one that should
   go upstream goes through `/promote`.
 - **Project (yours):** `AGENTS.md`, `CLAUDE.md`, `.rasa/deployment.md`,
-  everything under `.rasa/local/`, project skills, and records. No install
+  everything under `.rasa/local/`, `corpora/` (write stores), project skills, and records. No install
   ever overwrites these.
 
 ## The map
@@ -33,6 +33,8 @@ if you can't name the home, the thing isn't designed yet.
 | Flow run | `.rasa/local/runs/<flow>-<slug>.md` (written by `rasa flow` only) | — |
 | Function | `.rasa/local/functions/<name>/` (`function.json` + `run`) | `content/functions/<name>/` |
 | Function run log | `.rasa/log/functions.jsonl` (gitignored, written by `rasa fn` only) | — |
+| Corpus (project-local) | `.rasa/local/corpora/<name>/corpus.json` + its data | — (a brain declares use in `rasa.corpora`; data ships as `rasa.corpus.<name>`) |
+| Corpus (installed) | read stores `.rasa/corpora/<name>/`, write stores `corpora/<name>/` | `corpus.json` + data at the corpus repo root |
 | Project contract | `AGENTS.md` (all agents), `CLAUDE.md` (imports it) | `CLAUDE.md` / `AGENTS.md` at repo root |
 
 ## Folder rules

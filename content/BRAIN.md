@@ -23,6 +23,7 @@ agents and new folders all go through:
 .rasa/bin/rasa new agent <name>              # a subagent definition
 .rasa/bin/rasa new flow <name>               # an ordered set of skills with gates
 .rasa/bin/rasa new function <name>           # deterministic automation, no AI: CLI, hooks, canvas buttons
+.rasa/bin/rasa new corpus <name>             # a structured data store this brain uses (corpus.json)
 .rasa/bin/rasa check                         # run after every change; must pass
 ```
 
@@ -40,6 +41,7 @@ Then fill every TODO, and run `check`.
 | A file shape you'll make more than twice | a **template** in `.rasa/local/templates/` |
 | A sequence of skills whose order or gates matter | a **flow** (`/flow` runs it) |
 | Mechanics a person, hook or button should trigger with no AI | a **function** (`rasa fn run`) |
+| Data that's large, tabular, growing, separately sourced or shared | a **corpus** (`corpus-rules.md`) |
 
 Proactively offer these. When a conversation produces a repeatable procedure,
 a standing rule, or a record worth keeping, say so and propose the artifact.
@@ -49,7 +51,7 @@ Don't create it silently.
 
 - `.rasa/rules/structure-rules.md` — where everything lives; who owns it.
 - `.rasa/rules/authoring-rules.md` — the lifecycle: scaffold → split → stamp → automate → check → record.
-- `.rasa/rules/script-rules.md` · `stamp-rules.md` · `hook-rules.md` · `flow-rules.md` · `function-rules.md` · `output-rules.md`.
+- `.rasa/rules/script-rules.md` · `stamp-rules.md` · `hook-rules.md` · `flow-rules.md` · `function-rules.md` · `corpus-rules.md` · `output-rules.md`.
 
 ## Flows
 
@@ -64,6 +66,14 @@ Deterministic automations with no AI involved: `rasa fn list`. When one does
 what you're about to do by hand, run it (`.rasa/bin/rasa fn run <name>`).
 Core's `snapshot` saves the working tree to a git ref without touching it.
 Once `rasa fn hooks` has been run, it saves after every agent turn.
+
+## Corpora
+
+A brain is what it knows how to do. A corpus is the data it works on. Keep the
+two apart: rules, framework and vocabulary stay in the brain, and large,
+tabular, growing or shared material goes in a corpus (`corpus-rules.md`). Run
+`rasa corpus list` to see them and `rasa corpus path <name> <store>` to find
+the data. Cite entries as `corpus:<name>/<entry-id>`.
 
 ## What's here
 

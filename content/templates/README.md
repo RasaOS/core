@@ -14,6 +14,7 @@ and don't freehand the shape.
 | `record.md.template` | `record <model> <name>` | the model's `location` | — |
 | `FLOW.md.template` | `flow <name>` | `.rasa/local/flows/<name>/FLOW.md` | `content/flows/<name>/` |
 | `function.json.template` + `function-run.template` | `function <name>` | `.rasa/local/functions/<name>/` | `content/functions/<name>/` |
+| `corpus.json.template` | `corpus <name>` | `.rasa/local/corpora/<name>/` | — (declares in `rasa.corpora`) |
 | `hook.sh.template` | `hook <name> --event <E>` | `.rasa/local/hooks/<name>` + registered | `content/hooks/` |
 
 A project or Element can override any template by putting a file with the same

@@ -28,6 +28,9 @@ Usage:
   rasa fn trigger <Event>                  run every function triggered by a hook event (hooks call this)
   rasa fn hooks                            register each function's triggers (Claude Code, Codex, git)
   rasa fn canvas <name>                    the button / html-embed snippet that calls it
+  rasa new corpus <name>                   project: a project-local corpus; brain Element: declare one in rasa.corpora
+  rasa corpus list | show <name>           installed + project-local corpora, and any a brain uses but lacks
+  rasa corpus path <name> [<store>]        where a store's data is (env:<NAME> for an external database)
   rasa check                               validate structure; non-zero on any error
   rasa mirror                              copy project skills .agents/skills → .claude/skills
   rasa hooks install|list|remove [--only claude|codex|git]
@@ -179,7 +182,7 @@ def register(root, frm, to, policy="directory-mirror"):
 
 def new(args, root, element):
     if not args:
-        die("usage: rasa new skill|script|rule|agent|stamp|record|hook|flow|function …", 2)
+        die("usage: rasa new skill|script|rule|agent|stamp|record|hook|flow|function|corpus …", 2)
     kind, rest = args[0], args[1:]
     flags = {a for a in rest if a.startswith("--")}
     pos = [a for a in rest if not a.startswith("--")]
@@ -296,8 +299,11 @@ def new(args, root, element):
                   executable=True)
         if element:
             register(root, "content/functions/", f".rasa/functions/{element_ns(root)}")
+    elif kind == "corpus":
+        need(1, "corpus <name>")
+        new_corpus(root, element, pos[0])
     else:
-        die(f"unknown kind '{kind}' (skill, script, rule, agent, stamp, record, hook, flow, function)", 2)
+        die(f"unknown kind '{kind}' (skill, script, rule, agent, stamp, record, hook, flow, function, corpus)", 2)
 
 
 def new_script_in(skill_dir, name, root, element):
@@ -437,6 +443,8 @@ def check(root, element):
     for name, d in sorted(fns.items()):
         for e in validate_fn(load_fn(d)):
             err(f"{os.path.relpath(d, root)}/function.json: {e}")
+
+    check_corpora(root, element, err, warn)
 
     models = load_models(root, element)
     for mname, model in models.items():
@@ -1218,6 +1226,236 @@ def fn_hooks_sync(root, fns):
 
 # ---------------------------------------------------------------- status
 
+# ---------------------------------------------------------------- corpora (SA-038)
+
+BRAIN_KINDS = ("core", "domain", "role", "module", "corpus", "tenant")
+CODE_KINDS = ("kernel", "frontend", "plugin", "recipe")
+STORE_TYPES = ("files", "sqlite", "postgres", "vector")
+SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+def manifest(root):
+    p = os.path.join(root, "rasa.json")
+    return json.load(open(p, encoding="utf-8")) if os.path.isfile(p) else {}
+
+
+def validate_corpus(c):
+    """Same rules as RasaOS/schema rasa.corpus.v1.json (CO-003), without needing jsonschema."""
+    if not isinstance(c, dict):
+        return ["not a JSON object"]
+    if "_error" in c:
+        return [c["_error"]]
+    errs = []
+    if not KEBAB.match(str(c.get("name", ""))):
+        errs.append("needs a kebab-case 'name'")
+    for k in ("description", "provenance"):
+        if str(c.get(k, "")).startswith("TODO"):
+            errs.append(f"'{k}' is still TODO")
+    stores = c.get("stores")
+    if not isinstance(stores, list) or not stores:
+        return errs + ["needs a non-empty 'stores' list"]
+    seen = set()
+    for i, st in enumerate(stores):
+        if not isinstance(st, dict):
+            errs.append(f"store {i}: not an object")
+            continue
+        sid, t, path, conn = st.get("id"), st.get("type"), st.get("path"), st.get("connection")
+        tag = f"store '{sid or i}'"
+        if not sid or not KEBAB.match(str(sid)):
+            errs.append(f"{tag}: needs a kebab-case 'id'")
+        elif sid in seen:
+            errs.append(f"{tag}: duplicate id")
+        seen.add(sid)
+        if t not in STORE_TYPES:
+            errs.append(f"{tag}: type {t!r} is not one of {', '.join(STORE_TYPES)}")
+        if not st.get("description") or str(st["description"]).startswith("TODO"):
+            errs.append(f"{tag}: description missing or still TODO")
+        if st.get("access", "read") not in ("read", "write"):
+            errs.append(f"{tag}: access must be read or write")
+        if conn is not None and not SECRET_NAME.match(str(conn)):
+            errs.append(f"{tag}: connection must be the NAME of a secret (UPPER_SNAKE), never a URL or credential")
+        if path is not None and (os.path.isabs(path) or ".." in path.split("/")):
+            errs.append(f"{tag}: path must stay inside the corpus")
+        if t in ("files", "sqlite") and (conn or not (path or st.get("schema"))):
+            errs.append(f"{tag}: {t} lives in the corpus — a path (or schema), no connection")
+        if t == "postgres" and (path or not conn):
+            errs.append(f"{tag}: postgres is external — a connection, no path")
+        if t == "vector" and bool(path) == bool(conn):
+            errs.append(f"{tag}: vector needs a path (local index) or a connection (hosted), not both")
+    return errs
+
+
+def load_corpus(d):
+    try:
+        return json.load(open(os.path.join(d, "corpus.json"), encoding="utf-8"))
+    except ValueError as e:
+        return {"_error": f"corpus.json is not valid JSON ({e})"}
+
+
+def find_corpora(root, element):
+    """name -> (corpus dir, origin). Installed corpus Elements live at .rasa/corpora/<name>/
+    (their write stores at corpora/<name>/); project-local ones at .rasa/local/corpora/<name>/."""
+    found, dupes = {}, []
+    if element:
+        if manifest(root).get("kind") == "corpus" and os.path.isfile(os.path.join(root, "corpus.json")):
+            c = load_corpus(root)
+            found[c.get("name") or os.path.basename(root)] = (root, "this repo")
+        return found, dupes
+    for base, origin in ((".rasa/corpora", "installed"), (".rasa/local/corpora", "project-local")):
+        bd = os.path.join(root, base)
+        for n in sorted(os.listdir(bd)) if os.path.isdir(bd) else []:
+            d = os.path.join(bd, n)
+            if os.path.isfile(os.path.join(d, "corpus.json")):
+                if n in found:
+                    dupes.append((n, found[n][0], d))
+                found[n] = (d, origin)
+    return found, dupes
+
+
+def store_home(root, name, d, origin, st):
+    """Where a store's data is, relative to root — or env:<NAME> for an external one."""
+    if st.get("connection"):
+        return f"env:{st['connection']}"
+    rel = st.get("path") or st.get("schema") or ""
+    if origin == "installed" and st.get("access", "read") == "write":
+        return os.path.join("corpora", name, rel)
+    return os.path.join(os.path.relpath(d, root), rel) if os.path.relpath(d, root) != "." else rel
+
+
+def declared_corpora(root):
+    """(brain, corpus name, purpose) for every installed brain's rasa.corpora[], from the kit clones."""
+    out = []
+    kit = os.path.join(root, ".rasa", "kit")
+    for repo in sorted(os.listdir(kit)) if os.path.isdir(kit) else []:
+        try:
+            m = json.load(open(os.path.join(kit, repo, "rasa.json"), encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for c in (m.get("rasa") or {}).get("corpora") or []:
+            if isinstance(c, dict) and c.get("name"):
+                out.append((m.get("name", repo), c["name"], c.get("purpose", "")))
+    return out
+
+
+def check_corpora(root, element, err, warn):
+    m = manifest(root) if element else {}
+    if element and m:
+        kind, nature = m.get("kind"), m.get("nature")
+        want = "brain" if kind in BRAIN_KINDS else "code" if kind in CODE_KINDS else None
+        if want is None:
+            err(f"rasa.json: kind {kind!r} is not one of the ten kinds (SA-038)")
+        elif nature is None:
+            warn(f"rasa.json: no 'nature' — add \"nature\": \"{want}\" (a {kind} is {want}, SA-038 BC-001)")
+        elif nature != want:
+            err(f"rasa.json: nature {nature!r} but a {kind} is {want} (SA-038 BC-001)")
+        uses = (m.get("rasa") or {}).get("corpora")
+        if kind in ("tenant", "domain", "role", "module"):  # CO-001: the corpus-ready brains
+            if uses is None:
+                warn("rasa.json: no rasa.corpora slot — every brain is corpus-ready; add \"corpora\": [] "
+                     "under rasa (SA-038 CO-001)")
+            elif not isinstance(uses, list):
+                err("rasa.json: rasa.corpora must be a list of {name, purpose}")
+            else:
+                for u in uses:
+                    if not isinstance(u, dict) or not KEBAB.match(str(u.get("name", ""))):
+                        err(f"rasa.json: rasa.corpora entry {u!r} needs a kebab-case name")
+                    elif not u.get("purpose") or str(u["purpose"]).startswith("TODO"):
+                        err(f"rasa.json: rasa.corpora '{u['name']}' — purpose missing or still TODO")
+        elif uses:
+            warn(f"rasa.json: rasa.corpora is for tenants, domains, roles and modules, not a {kind}")
+        if kind == "corpus" and not os.path.isfile(os.path.join(root, "corpus.json")):
+            err("kind corpus but no corpus.json at the repo root (SA-038 CO-003)")
+
+    found, dupes = find_corpora(root, element)
+    for n, a, b in dupes:
+        err(f"corpus '{n}' is defined twice: {os.path.relpath(a, root)} and {os.path.relpath(b, root)}")
+    for n, (d, origin) in sorted(found.items()):
+        rel = os.path.relpath(os.path.join(d, "corpus.json"), root)
+        c = load_corpus(d)
+        for e in validate_corpus(c):
+            err(f"{rel}: {e}")
+        if isinstance(c, dict) and c.get("name") and c["name"] != n and origin != "this repo":
+            err(f"{rel}: name '{c['name']}' ≠ folder '{n}'")
+        for st in c.get("stores", []) if isinstance(c, dict) else []:
+            if not isinstance(st, dict) or not st.get("path"):
+                continue
+            home = store_home(root, n, d, origin, st)
+            if not os.path.exists(os.path.join(root, home)):
+                (err if origin == "this repo" else warn)(f"corpus '{n}' store '{st.get('id')}': {home} doesn't exist")
+    if not element:
+        for brain, cname, _ in declared_corpora(root):
+            if cname not in found:
+                warn(f"{brain} uses corpus '{cname}', which isn't here — install rasa.corpus.{cname} "
+                     f"or `.rasa/bin/rasa new corpus {cname}` (SA-038 CO-001)")
+
+
+def new_corpus(root, element, name):
+    if not element:
+        d = os.path.join(root, ".rasa/local/corpora", name)
+        write_new(os.path.join(d, "corpus.json"), render(template("corpus.json.template", root, element), NAME=name))
+        write_new(os.path.join(d, "entries", ".gitkeep"), "")
+        return
+    p = os.path.join(root, "rasa.json")
+    m = manifest(root)
+    if m.get("kind") == "corpus":
+        raise Refused("this repo IS a corpus — add stores to its corpus.json; brains declare it in rasa.corpora")
+    if m.get("kind") not in BRAIN_KINDS:
+        raise Refused(f"a {m.get('kind')} is code, not a brain — corpora are a brain slot (SA-038 CO-001)")
+    uses = m.setdefault("rasa", {}).setdefault("corpora", [])
+    if any(isinstance(u, dict) and u.get("name") == name for u in uses):
+        raise Refused(f"rasa.corpora already declares '{name}'")
+    uses.append({"name": name, "purpose": "TODO what this brain uses it for"})
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(m, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    print(f"declared in rasa.json: rasa.corpora += {name} — fill its purpose; the data ships as rasa.corpus.{name}",
+          file=sys.stderr)
+
+
+def corpus_cmd(args, root, element):
+    sub, pos = (args[0] if args else "list"), args[1:]
+    found, _ = find_corpora(root, element)
+    if sub == "list":
+        uses = {} if element else {c: (b, p) for b, c, p in declared_corpora(root)}
+        if not found and not uses:
+            print("no corpora (`rasa new corpus <name>` makes a project-local one)")
+        for n, (d, origin) in sorted(found.items()):
+            c = load_corpus(d)
+            stores = ", ".join(f"{s.get('id')}:{s.get('type')}" for s in c.get("stores", []) if isinstance(s, dict))
+            print(f"{n:<20} {origin:<14} {stores}")
+        for n, (b, p) in sorted(uses.items()):
+            if n not in found:
+                print(f"{n:<20} {'MISSING':<14} used by {b}: {p}")
+        return 0
+    if sub not in ("show", "path") or not pos:
+        die("usage: rasa corpus list | show <name> | path <name> [<store>]", 2)
+    n = pos[0]
+    if n not in found:
+        raise Refused(f"no corpus '{n}' — `rasa corpus list`")
+    d, origin = found[n]
+    c = load_corpus(d)
+    stores = [s for s in c.get("stores", []) if isinstance(s, dict)]
+    if sub == "path":
+        if len(pos) < 2:
+            print(os.path.relpath(d, root))
+            return 0
+        st = next((s for s in stores if s.get("id") == pos[1]), None)
+        if not st:
+            raise Refused(f"corpus '{n}' has no store '{pos[1]}' ({', '.join(s.get('id', '?') for s in stores)})")
+        print(store_home(root, n, d, origin, st))
+        return 0
+    print(f"{n} ({origin}) — {c.get('description', '')}")
+    if c.get("entry_id"):
+        print(f"cite as corpus:{n}/{c['entry_id']}")
+    for st in stores:
+        home = store_home(root, n, d, origin, st)
+        note = ""
+        if home.startswith("env:"):
+            note = " (set)" if os.environ.get(home[4:]) else " (NOT set in this shell)"
+        print(f"  {st.get('id')}: {st.get('type')}, {st.get('access', 'read')} → {home}{note} — {st.get('description', '')}")
+    return 0
+
+
 def status(root, element, hook):
     lines = []
     if element:
@@ -1243,6 +1481,14 @@ def status(root, element, hook):
         if fns:
             lines.append("Functions (deterministic, no AI): " + ", ".join(sorted(fns))
                          + " — `.rasa/bin/rasa fn run <name>`; prefer one over doing the same steps by hand.")
+        corp, _ = find_corpora(root, element)
+        missing = sorted({c for _, c, _ in declared_corpora(root)} - set(corp))
+        if corp:
+            lines.append("Corpora (data, not brain): " + ", ".join(sorted(corp))
+                         + " — `.rasa/bin/rasa corpus show <name>`; cite entries as corpus:<name>/<id>.")
+        if missing:
+            lines.append("Corpora a brain here uses but this project lacks: " + ", ".join(missing)
+                         + " — offer to install or `rasa new corpus <name>`.")
         for run in active_runs(root):
             try:
                 _, fm, log = load_run(root, run)
@@ -1299,6 +1545,8 @@ def main(argv):
             return fn_cmd(rest, root, element)
         if cmd == "flow":
             return flow_cmd(rest, root, element)
+        if cmd == "corpus":
+            return corpus_cmd(rest, root, element)
         if cmd == "hooks":
             sub = rest[0] if rest else "list"
             only = next((rest[i + 1] for i, a in enumerate(rest) if a == "--only" and i + 1 < len(rest)), None)

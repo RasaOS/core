@@ -226,11 +226,63 @@ for entry in m.get("seed", {}).get("files", []):
         continue
     print(f"  seed: {entry['to']}")
 
+# ---------- Corpus stores (SA-038 CO-004) ----------
+# A corpus Element's skills and structure install above, like a module's. Its
+# stores (corpus.json) go to two homes: `read` stores to .rasa/corpora/<name>/
+# (managed, gitignored, replaced every install); `write` stores seeded once
+# into corpora/<name>/ (project-owned). External databases are never copied.
+
+if kind == "corpus":
+    cj = os.path.join(element_dir, "corpus.json")
+    if not os.path.isfile(cj):
+        sys.exit("✗ kind corpus but no corpus.json at the repo root (SA-038 CO-003)")
+    corpus = json.load(open(cj))
+    cname = corpus.get("name") or name.split(".", 2)[-1]
+    read_home = os.path.join(rasa_dir, "corpora", cname)
+    write_home = os.path.join(target, "corpora", cname)
+    os.makedirs(read_home, exist_ok=True)
+    shutil.copy2(cj, os.path.join(read_home, "corpus.json"))
+    for st in corpus.get("stores", []):
+        sid, path = st.get("id", "?"), st.get("path")
+        if st.get("connection"):
+            ok = "set" if os.environ.get(st["connection"]) else "NOT set in this shell"
+            print(f"  corpus: {sid} — external {st.get('type')} via ${st['connection']} ({ok}); never copied")
+            continue
+        if not path:
+            print(f"  ⚠ corpus: store {sid} has neither path nor connection — skipped", file=sys.stderr)
+            continue
+        src = os.path.join(element_dir, path)
+        if not os.path.exists(src):
+            print(f"  ⚠ corpus: store {sid} path {path} is missing from the Element — skipped", file=sys.stderr)
+            continue
+        if st.get("access", "read") == "write":
+            dst = os.path.join(write_home, path)
+            if os.path.exists(dst):
+                print(f"  corpus: {sid} — skip (exists) corpora/{cname}/{path}")
+                continue
+            home = f"corpora/{cname}/{path}"
+        else:
+            dst = os.path.join(read_home, path)
+            if os.path.isdir(dst) and not os.path.islink(dst):
+                shutil.rmtree(dst)
+            home = f".rasa/corpora/{cname}/{path}"
+        os.makedirs(os.path.dirname(dst.rstrip("/")), exist_ok=True)
+        if os.path.isdir(src):
+            shutil.copytree(src, dst, dirs_exist_ok=True)
+        else:
+            shutil.copy2(src, dst)
+        print(f"  corpus: {sid} ({st.get('type')}, {st.get('access', 'read')}) → {home}")
+    gi_lines = open(os.path.join(rasa_dir, ".gitignore")).read().splitlines() \
+        if os.path.exists(os.path.join(rasa_dir, ".gitignore")) else []
+    if "corpora/" not in gi_lines:
+        with open(os.path.join(rasa_dir, ".gitignore"), "a") as f:
+            f.write("corpora/\n")
+
 # ---------- Lockfile upsert (SC-003) ----------
 
 lock = load_lock()
 upsert(lock, {
-    "name": name, "kind": kind, "version": version, "repo": repo, "branch": branch,
+    "name": name, "kind": kind, "nature": m.get("nature", ""), "version": version, "repo": repo, "branch": branch,
     "pinned_sha": sha, "installed_at": today, "bin_init_ran": True, "overrides": [],
 })
 write_lock(lock)

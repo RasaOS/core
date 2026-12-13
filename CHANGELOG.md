@@ -4,6 +4,37 @@ Reverse-chronological. Each entry is a version bump.
 
 ---
 
+## 0.2.0 — 2026-12-09
+
+### Core owns the universal brain layer (canon SA-036)
+
+- **Multi-Element lockfile.** `bin/init` upserts this Element's entry in
+  `.rasa/rasa.lock.json` (Spec §10 `elements[]`, `lock_version: 2`) and never
+  replaces another's. Before this, every install overwrote a single-entry
+  `.claude/rasa.lock.json`, so `/sync` saw only the last Element installed.
+- **`.rasa/` substrate state:** lockfile, `kit/<repo>/` (gitignored, named by
+  repo rather than checkout folder), `identity/<element>.md`, `deployment.md`.
+- **Identity by role.** One identity file per Element, generated for every
+  lockfile entry with a kit clone. `/whoami` speaks from the tenant, or else
+  the domain. Modules and core never claim to be the project. Before this,
+  the last install owned `.claude/rasa-identity.md`.
+- **Every agent runtime.** Skills install to `.claude/skills/` and
+  `.agents/skills/`. New `AGENTS.md` seed (runtime-neutral contract). The
+  `CLAUDE.md` seed now imports `@AGENTS.md`.
+- **Overrides are honored on reinstall.** `bin/init` skips overridden files,
+  including the `.agents/` copy of an overridden skill.
+- **Migration** from pre-SA-036 installs: legacy lockfile folded in; legacy
+  identity removed; filled deployment file moved (unfilled re-seeds dropped);
+  `kit/<repo>/` clones moved only when their origin matches a lockfile entry.
+- `/sync`, `/promote`, `/whoami` rewritten to iterate the lockfile, map files
+  to their owning Element, and report skill-name collisions. The dangling
+  `contract-rules.md` reference was removed.
+- `seed/rasa.lock.json.template` removed; `seed/rasa-deployment.md.template` →
+  `seed/deployment.md.template`. `contract_version` 1.3.0 → 1.4.0.
+- Verified: `bin/check-manifest` OK (9 files); schema `bin/validate` OK;
+  fresh install, legacy migration (domain-core + module-core old installers),
+  idempotent rerun and override preservation, each run against a scratch project.
+
 ## 0.1.2 — 2026-07-09
 
 ### Element identity layer (canon SA-025)

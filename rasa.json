@@ -1,14 +1,14 @@
 {
   "$schema": "https://rasa-os.github.io/schema/rasa.schema.v1.json",
-  "contract_version": "1.3.0",
+  "contract_version": "1.4.0",
   "name": "rasa.core",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "kind": "core",
   "aliases": [
     "core",
     "rasa-core"
   ],
-  "description": "RasaOS · Core. The singleton L1 shared foundation every domain + orchestrator Element depends on. Per canon Spec §6: 'exactly one — rasa.core (dotted name rasa.core, no .identifier suffix). The shared bones every domain and orchestrator depends on. Vocabulary, output styles, stamp definitions, common rules. First-party-only.'\n\nv0.1.0 is the canon-shaped Phase 1 SHELL — content/ subdirs exist but are empty scaffolds. Phase 2 (separate session) will extract universal content from rasa.domain.code (vocabulary, output-styles, stamps, craft-rules, etc.) into this Element's content/, then update rasa.domain.code + rasa.domain.legal + future domain/orchestrator Elements to declare requires.elements: [rasa.core]. (task-rules was removed from this list 2026-06-18 — task management shipped as the opt-in Element rasa.module.tasks, not core content.)\n\nSingleton per canon. The name regex (Spec §3) has an exception clause: 'OR be exactly rasa.core / rasa.kernel (the two singletons).' rasa.core has no .identifier suffix.",
+  "description": "RasaOS · Core. The singleton L1 foundation every Element stands on (canon Spec §6: exactly one core, dotted name rasa.core). Per canon SA-036 it is the SOLE shipper of the universal brain layer: the /sync, /promote and /whoami skills, the reference bin/init, the runtime-neutral substrate state under .rasa/ (multi-Element lockfile, pinned kit clones, per-Element identity, deployment layer), and the AGENTS.md session contract shared by Claude Code, Codex and other agent loops. Other Elements declare requires.elements: [rasa.core] instead of shipping copies. v0.2.0 ships the sync/identity/runtime layer; the Phase 2 extraction of universal rules and skills (handoff, resume, codify, onboard, new-skill, update-docs; output/authoring/contract rules) is next.",
   "source": {
     "repo": "https://github.com/RasaOS/core",
     "branch": "main"
@@ -23,71 +23,76 @@
   "rasa": {
     "role": "L1-shared-foundation-singleton",
     "shape_pattern": "agnostic",
-    "conforms_to": "rasa.domain.core@v1.0.0",
     "singleton": true,
-    "note": "rasa.core is one of two canon singletons (rasa.core + rasa.kernel) — no .identifier suffix in the name. Per canon Spec §6 kinds table: 'Exactly one: core (dotted name rasa.core). The shared bones every domain and orchestrator depends on.' The Element structurally resembles a domain (per canon §6 kind-specific shape variation: 'core: same shape as domain/orchestrator, no requires.elements (it depends on nothing).'); v0.1.0 conforms_to declares we used the rasa.domain.core template as the structural baseline. rasa.shape_pattern='agnostic' since content/ shape is determined by what gets extracted from domain-code in Phase 2.",
+    "note": "rasa.core is one of two canon singletons (rasa.core + rasa.kernel) — no .identifier suffix. Same shape as a domain, no requires.elements (it depends on nothing). SA-036 SC-001: no other Element may ship a skill whose name collides with a core skill.",
     "identity": {
       "one_liner": "the RasaOS L1 shared foundation every Element depends on",
       "role": "core",
-      "subject": "the shared L1 foundation — vocabulary, output styles, common rules",
-      "goal": "bring the shared L1 foundation — vocabulary, output styles, common rules into a project as an installable RasaOS core"
+      "subject": "the shared brain layer — sync, identity, and the runtime-neutral agent contract",
+      "goal": "give every RasaOS project one way to track, sync and identify its installed Elements, for any agent runtime"
     }
   },
   "element": {
-    "description": "Files mirrored into the install target per canon ELEMENT_CONTRACT.md §7. v0.1.0 ships all as opt-in scaffold — registered for check-manifest coverage but not installed automatically. Phase 2 will populate skills/, rules/, agents/ with extracted-from-domain-code universal content, then change policies to directory-mirror.",
+    "description": "Files mirrored into the install target (ELEMENT_CONTRACT §7). Every .claude/skills/ entry is also mirrored to .agents/skills/ by bin/init (SA-036 SC-005).",
     "files": [
-      {
-        "from": "content/skills/",
-        "to": ".claude/skills/",
-        "policy": "opt-in",
-        "note": "Universal skills (Phase 2 extraction target: any skill from domain-code that's NOT engineering-specific — e.g., audit, save, handoff, stamp helpers)."
-      },
-      {
-        "from": "content/rules/",
-        "to": ".claude/",
-        "policy": "opt-in",
-        "note": "Universal rules (Phase 2 extraction target: craft-rules, vocabulary.md, stamps.md from domain-code). NOTE: task-rules was removed from this list 2026-06-18 — task management shipped as the opt-in Element rasa.module.tasks, not core content."
-      },
-      {
-        "from": "content/agents/",
-        "to": ".claude/agents/",
-        "policy": "opt-in",
-        "note": "Universal Claude subagent definitions (Phase 2 extraction target: code-reviewer, doc-scanner if generic enough — or skip if too engineering-specific)."
-      },
       {
         "from": "content/skills/sync/",
         "to": ".claude/skills/sync/",
         "policy": "directory-mirror",
-        "note": "Generic /sync — smart-pull upstream Element changes via the kit/<element>/ clone (canon SA-024)."
+        "note": "/sync — pull upstream changes for every installed Element (SA-036)."
       },
       {
         "from": "content/skills/promote/",
         "to": ".claude/skills/promote/",
         "policy": "directory-mirror",
-        "note": "Generic /promote — smart-push local changes back upstream via the kit/<element>/ clone (canon SA-024)."
+        "note": "/promote — PR a local improvement to the Element that owns it (SA-036)."
+      },
+      {
+        "from": "content/skills/whoami/",
+        "to": ".claude/skills/whoami/",
+        "policy": "directory-mirror",
+        "note": "/whoami — the project's identity from its primary Element + deployment layer (SA-036 SC-004)."
+      },
+      {
+        "from": "content/skills/",
+        "to": ".claude/skills/",
+        "policy": "opt-in",
+        "note": "Phase 2 target: universal skills extracted from the templates and rasa.domain.code."
+      },
+      {
+        "from": "content/rules/",
+        "to": ".rasa/rules/",
+        "policy": "opt-in",
+        "note": "Phase 2 target: universal rules (output, authoring, contract), installed runtime-neutral under .rasa/rules/."
+      },
+      {
+        "from": "content/agents/",
+        "to": ".claude/agents/",
+        "policy": "opt-in",
+        "note": "Phase 2 target: universal subagent definitions, if any prove generic."
       }
     ]
   },
   "seed": {
-    "description": "One-time files copied at install only. Per canon ELEMENT_CONTRACT.md §7.",
+    "description": "One-time, project-owned files (ELEMENT_CONTRACT §7). The lockfile is no longer seeded — bin/init upserts .rasa/rasa.lock.json (SA-036 SC-003).",
     "files": [
+      {
+        "from": "seed/AGENTS.md.template",
+        "to": "AGENTS.md",
+        "policy": "skip-if-exists",
+        "note": "Runtime-neutral session contract for Claude Code, Codex and other AGENTS.md agents (SC-005)."
+      },
       {
         "from": "seed/CLAUDE.md.template",
         "to": "CLAUDE.md",
         "policy": "skip-if-exists",
-        "note": "Per-project Claude session contract. Placeholder-free."
+        "note": "Imports @AGENTS.md; Claude-only additions."
       },
       {
-        "from": "seed/rasa.lock.json.template",
-        "to": ".claude/rasa.lock.json",
-        "policy": "init-only-with-sha",
-        "note": "Stamped with the Element HEAD commit SHA at init time. Lockfile shape per canon Spec §6."
-      },
-      {
-        "from": "seed/rasa-deployment.md.template",
-        "to": ".claude/rasa-deployment.md",
+        "from": "seed/deployment.md.template",
+        "to": ".rasa/deployment.md",
         "policy": "skip-if-exists",
-        "note": "The DEPLOYMENT identity layer (SA-025) — project-owned; what this project is, for whom, on what platform. bin/init generates the element layer (.claude/rasa-identity.md) from rasa.identity every install."
+        "note": "The deployment identity layer — what this project is, for whom, on what platform (SC-004)."
       }
     ]
   },

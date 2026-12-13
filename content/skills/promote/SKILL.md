@@ -1,91 +1,80 @@
 ---
 name: promote
-description: Smart-promote a local improvement to installed Element content back to the Element's upstream source, using the project's `/kit/<element>/` clone as the staging ground. Detects drift in Element-managed files since the pin, classifies each as portable improvement / project-specific override / mistaken edit, stages the portable ones into the /kit clone on a branch, and opens a PR (or prints exact manual steps) to the Element's repo. Never pushes without confirmation; never auto-commits in the project. Closes the upstream↔project loop. Triggered when the user has improved something in `.claude/` and wants it to flow back — e.g. "/promote", "push this back to the element", "this fix belongs upstream", "contribute this skill".
+description: Smart-promote local improvements to installed Element content back to that Element's upstream repo. Reads .rasa/rasa.lock.json, works out which installed Element owns each edited file, detects drift against that Element's pin, classifies each edit as portable improvement / project-specific override / mistaken edit, stages the portable ones on a branch in the Element's .rasa/kit/<folder>/ clone, and opens a PR (or prints exact manual steps). Never pushes without confirmation; never auto-commits in the project. Triggered when the user improved installed content and wants it upstream — e.g. "/promote", "push this back to the element", "this fix belongs upstream", "contribute this skill".
 ---
 
-# /promote — Smart-push local improvements back upstream (via /kit)
+# /promote — Smart-push local improvements back upstream
 
-Take a local edit to an Element-managed file and turn it into a PR on the
-Element's upstream repo. The Element only improves when real-world fixes flow
-back; this is the path. The reverse of `/sync`.
+Turn a local edit to an Element-managed file into a PR on the Element that
+owns it. Elements only improve when real-world fixes flow back; this is the
+path. The reverse of `/sync`.
 
-The staging ground is the project's **`/kit/<element>/`** clone — the same
-fresh clone `/sync` reads from. `/promote` lands your local edit in that clone
-on a branch and pushes it upstream; your project's `.claude/` is never the
-thing that gets pushed.
+The staging ground is that Element's pinned clone at `.rasa/kit/<folder>/`.
+`/promote` applies the edit there on a branch and pushes from there; the
+project itself is never what gets pushed.
 
-Blunt about whether an edit is genuinely portable: some local changes belong
-in the project's `CLAUDE.md` forever, not upstream. Don't push project-specific
-quirks.
+Blunt about portability: some edits belong in the project's `AGENTS.md`
+forever, not upstream.
 
 ## Behavior contract
 
-- **Read `.claude/rasa.lock.json` first.** It names the Element (`repo`,
-  `branch`), the `pinned_sha`, and the `overrides[]`. If absent, this project
-  wasn't installed from a rasa Element — stop.
-- **The `/kit/<element>/` clone is the staging ground.** Locate it at
-  `<project>/kit/<element>/`; clone fresh from `rasa.lock.json#repo` if absent.
-  Everything is staged and pushed from there — never from the consumer project.
-- **Detect drift, don't infer it.** For each Element-managed file
-  (`rasa.json#element.files[]`), compare the local `.claude/<to>` against the
-  pinned version (`git -C kit/<element> show <pinned_sha>:<from>`). Drift = real
-  bytes-different.
+- **Read `.rasa/rasa.lock.json` first** (fold in a legacy
+  `.claude/rasa.lock.json` exactly as `/sync` does). No lockfile → not a RasaOS
+  install; stop.
+- **Find the owner of each file.** For every installed Element, map its
+  `rasa.json#element.files[]` (`from` → `to`, read from its kit clone at
+  `pinned_sha`) onto the project. A drifted file belongs to the Element whose
+  entry installs it. A skill under `.agents/skills/` maps through its
+  `.claude/skills/` twin. A path claimed by two Elements is a SC-001 collision:
+  report it and promote nothing for that path until the user picks the owner.
+- **Detect drift, don't infer it.** Drift = local bytes differ from
+  `git -C .rasa/kit/<folder> show <pinned_sha>:<from>`. Skip paths in that
+  Element's `overrides[]`.
 - **Classify every drifted file with the user:**
-  - **Portable improvement** — applies generally; promote it upstream.
-  - **Project-specific override** — useful here, not generally; add to
-    `overrides[]` in `rasa.lock.json`, leave in place, don't push.
-  - **Mistaken edit** — meant for a project-owned file, not an Element-managed
-    one; revert locally.
-  - **Both-diverged** (local ≠ pinned AND upstream ≠ pinned) → ask the user to
-    `/sync` first; `/promote` doesn't merge.
-- **Group by theme into one or more PRs.** A branch that fixes a typo + adds a
-  skill + tightens a rule is three PRs. Ask before splitting.
-- **Never push without confirmation.** Show the branch name, PR title, body,
-  and file list. Push + open the PR only on explicit go. If GitHub tooling
-  (`gh`) is unavailable, print the exact manual `git`/PR steps instead.
-- **Never auto-commit in the project.** Any `rasa.lock.json` edits (new
-  `overrides[]` entries) are staged in the working tree, uncommitted.
-- **Honest about uncertainty.** If the user can't tell whether an edit is
-  portable, offer a draft PR — get feedback there, decide there.
+  - Portable improvement → promote upstream.
+  - Project-specific → add `{ path, reason, sha_at_override }` to that
+    Element's `overrides[]`; leave it; don't push.
+  - Mistaken edit → revert locally.
+  - Both diverged (local ≠ pinned and upstream ≠ pinned) → `/sync` first;
+    `/promote` doesn't merge.
+- **One theme per PR, one Element per PR.** Ask before splitting.
+- **Never push without confirmation.** Show the repo, branch, PR title, body
+  and file list; push and open the PR only on an explicit go. No `gh` → print
+  the exact manual steps.
+- **Never auto-commit in the project.** Override additions to the lockfile are
+  left uncommitted.
 
 ## Process
 
-1. Read `.claude/rasa.lock.json`. Bail clearly if absent.
-2. Ensure `kit/<element>/` exists (clone if missing) and `git fetch origin`.
-3. For each `element.files[]` file, diff local vs pinned. Skip files in
-   `overrides[]`. Collect the drifted set.
-4. Classify each drifted file **with the user** (portable / override / mistake
-   / both-diverged). Don't bulk-default. Route "both-diverged" to `/sync`.
-5. Group the portable edits into coherent PR(s); confirm the grouping.
-6. For each PR: in `kit/<element>/`, cut a branch off `origin/<branch>`, apply
-   the local edit(s) to the corresponding `from` paths, commit with a clear
-   message, and draft the PR title + body (summary, files changed, "how this
-   came up in <project>").
-7. **On explicit go:** push the branch + open the PR via `gh` (or print the
-   manual steps). Record nothing in the project except staged `overrides[]`
-   additions for anything classified override.
-8. Summarize: promoted (with PR links), marked-override, reverted, deferred.
+1. Read the lockfile (fold in the legacy one if present).
+2. For each Element: ensure `.rasa/kit/<folder>/`, `git fetch origin`, map its
+   managed files, and collect drifted ones not in `overrides[]`.
+3. Classify each drifted file with the user. Route both-diverged files to `/sync`.
+4. Group the portable edits by Element and theme; confirm the grouping.
+5. For each PR: in that Element's kit clone, branch off `origin/<branch>`, copy
+   the local file to its `from` path, commit, draft title + body (summary,
+   files, how it came up in this project).
+6. On explicit go: push and open the PR (or print the steps). Then check the
+   kit clone back out at `pinned_sha`.
+7. Summarize per Element: promoted (PR links), recorded as override, reverted,
+   deferred.
 
 ## When NOT to use this skill
 
-- **You want upstream's changes, not to push yours** → `/sync`.
-- **The file is project-specific** → keep it local; add it to `overrides[]`
-  (this skill will offer that) — don't force it upstream.
-- **Upstream also moved on this file** → `/sync` first to reconcile, then
-  `/promote` the result.
+- You want upstream's changes → `/sync`.
+- The edit is project-specific → record an override; don't push it.
 
 ## What NOT to do
 
-- Don't push a branch or open a PR without explicit confirmation.
-- Don't promote a `seed.files[]` / project-owned file (`CLAUDE.md`, ledgers) —
-  those are project-owned by design and never flow upstream.
-- Don't auto-commit in the consumer project.
-- Don't promote an override the user marked project-specific.
+- Don't push or open a PR without explicit confirmation.
+- Don't promote a project-owned file (`AGENTS.md`, `CLAUDE.md`,
+  `.rasa/deployment.md`, any `seed.files[]` target).
+- Don't push one Element's file to another Element's repo.
+- Don't auto-commit in the project.
 
 ## Done when
 
-Every drifted file is adjudicated (promoted / override-recorded / reverted /
-deferred), each portable change is a pushed branch + open PR on the Element's
-repo (or exact manual steps printed), `overrides[]` records anything kept
-local, and the user has a summary with PR links. The project working tree
-carries only the staged `rasa.lock.json` override edits, uncommitted.
+Every drifted file is adjudicated, each portable change is an open PR on its
+owning Element's repo (or exact manual steps are printed), overrides record
+what stays local, each kit clone is back at its pin, and the user has a
+per-Element summary with PR links.

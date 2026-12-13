@@ -1,0 +1,17 @@
+# Deployment — who THIS project is
+
+The last identity layer (canon SA-036 SC-004). RasaOS is the substrate; the
+primary Element (the tenant, else the domain) says it is a `<role>` for
+`<subject>`; **this file says what this specific project is.** Fill it in so
+any session, human or agent, knows the whole picture on load.
+
+- **Project:** [what is this? e.g. "an iOS product"]
+- **For:** [company / owner — e.g. "VSI"]
+- **Platform:** [e.g. iOS, web, backend, none]
+- **Goal:** [what this project is trying to achieve]
+
+> Project-owned. Never overwritten by an install or `/sync`. If your tenant
+> declares purpose / owner / platform, copy it here.
+
+`/whoami` composes the three layers into one sentence, e.g.
+*"I am a RasaOS **domain** for **coding** — an **iOS product** for **VSI**."*

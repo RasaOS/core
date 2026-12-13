@@ -41,7 +41,7 @@ copies and `require` `rasa.core`.
 
 `content/bin/rasa` is the plumbing behind every structural change (`new`,
 `check`, `mirror`, `hooks`, `status`); `content/BRAIN.md` and `content/rules/`
-are the doctrine. Change them together: a new artifact kind needs a template,
+are the doctrine. Change them together: a new artifact kind (flows were the first, in 0.4.0) needs a template,
 a `rasa new` branch, a `rasa check` rule, a row in `BRAIN.md` and
 `structure-rules.md`. When working in this repo, use
 `content/bin/rasa new … --element` to add core's own skills, and run

@@ -4,7 +4,7 @@
 **Repo / folder:** `core`
 **Kind:** `core` (canon Spec §6 — singleton)
 **Contract:** Element Contract v1.4.0 (canon SA-036)
-**Version:** 0.3.0
+**Version:** 0.4.0
 
 ## What this Element is
 
@@ -55,6 +55,31 @@ Hooks are installed on request (`.rasa/bin/rasa hooks install`), never by
 are installed, `rasa check` warns. Codex asks you to trust a project hook
 once (`/hooks`).
 
+## Flows (v0.4.0)
+
+A **flow** is an ordered set of steps, usually skills, with a gate on each:
+`audit → plan → develop → test → review → merge → deploy`. It's a `FLOW.md`
+(steps as `### <n>. <id>` headings with `skill`, `needs`, `done when`,
+`evidence`, `approval`, `optional`).
+
+- **Make one:** `.rasa/bin/rasa new flow <name>`.
+- **Call or load it:** `/flow <name>`, `rasa flow list`, `rasa flow show <name>`.
+- **Enforced by `rasa flow done <run> <step> --evidence "…"`.** It refuses a
+  step whose prerequisites aren't closed, a step without evidence, and an
+  approval step without `--approved-by <person>`. Overrides are allowed, but
+  each one is written to the log.
+- **Run state:** each run is a stamped record at
+  `.rasa/local/runs/<flow>-<slug>.md`, and its log is the state. The
+  session-start hook shows every active run and its next step, so a new
+  session resumes instead of starting over.
+- **Validated by `rasa check`:** unique step ids, prerequisites that point to
+  earlier steps, installed skills, no TODO gates, valid run records.
+
+The model matches galt's crew requests (stage list + gates + event log), but
+flows are data that a person writes, not stages fixed in code. Core ships
+`grow-skill`. Elements ship their own under `content/flows/`, installed to
+`.rasa/flows/<repo>/`.
+
 ## What an install lays down
 
 ```
@@ -103,10 +128,11 @@ core/
 ├── bin/init                 reference installer (SA-036 SC-006)
 ├── bin/check-manifest       every tracked content/ + seed/ file is registered
 ├── content/BRAIN.md · content/bin/rasa
-├── content/skills/{sync,promote,whoami,scaffold,codify}/SKILL.md
-├── content/rules/           structure · authoring · script · stamp · hook · output
+├── content/skills/{sync,promote,whoami,scaffold,codify,flow}/SKILL.md
+├── content/flows/grow-skill/FLOW.md
+├── content/rules/           structure · authoring · script · stamp · hook · flow · output
 ├── content/templates/       the skeletons `rasa new` copies
-├── content/stamps/          decision · handoff
+├── content/stamps/          decision · handoff · flow-run
 ├── content/hooks/           session-start · pre-commit
 ├── content/agents/          reserved (empty)
 └── seed/{AGENTS.md,CLAUDE.md,deployment.md}.template

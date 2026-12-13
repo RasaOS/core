@@ -15,6 +15,13 @@ Usage:
   rasa new stamp <model>                   a stamp model (the shape of a record)
   rasa new record <model> <name>           a stamped document where its model says
   rasa new hook <name> --event <Event>     hook script, registered for every runtime
+  rasa new flow <name>                     an ordered set of steps (usually skills)
+  rasa flow list | show <flow>             what flows exist; one flow's steps
+  rasa flow start <flow> <slug>            open a run (.rasa/local/runs/<flow>-<slug>.md)
+  rasa flow status [<run>]                 progress + the next allowed step(s)
+  rasa flow done <run> <step> --evidence "…" [--approved-by <person>] [--override "why"]
+  rasa flow skip <run> <step> --reason "…" [--override "why"]
+  rasa flow abandon <run> --reason "…"
   rasa check                               validate structure; non-zero on any error
   rasa mirror                              copy project skills .agents/skills → .claude/skills
   rasa hooks install|list|remove [--only claude|codex|git]
@@ -166,7 +173,7 @@ def register(root, frm, to, policy="directory-mirror"):
 
 def new(args, root, element):
     if not args:
-        die("usage: rasa new skill|script|rule|agent|stamp|record|hook …", 2)
+        die("usage: rasa new skill|script|rule|agent|stamp|record|hook|flow …", 2)
     kind, rest = args[0], args[1:]
     flags = {a for a in rest if a.startswith("--")}
     pos = [a for a in rest if not a.startswith("--")]
@@ -266,8 +273,16 @@ def new(args, root, element):
             register(root, "content/hooks/", f".rasa/hooks/{element_ns(root)}")
         else:
             hooks_install(root, [("claude", event, rel), ("codex", event, rel)])
+    elif kind == "flow":
+        need(1, "flow <name>")
+        name = pos[0]
+        base = "content/flows" if element else ".rasa/local/flows"
+        write_new(os.path.join(root, base, name, "FLOW.md"),
+                  render(template("FLOW.md.template", root, element), NAME=name))
+        if element:
+            register(root, "content/flows/", f".rasa/flows/{element_ns(root)}")
     else:
-        die(f"unknown kind '{kind}' (skill, script, rule, agent, stamp, record, hook)", 2)
+        die(f"unknown kind '{kind}' (skill, script, rule, agent, stamp, record, hook, flow)", 2)
 
 
 def new_script_in(skill_dir, name, root, element):
@@ -392,6 +407,14 @@ def check(root, element):
                 p = os.path.join(r, f)
                 if not f.startswith(".") and f != "README.md" and not os.access(p, os.X_OK):
                     err(f"{os.path.relpath(p, root)}: hook script is not executable")
+
+    flows, dupes = find_flows(root, element)
+    skills = installed_skills(root, element)
+    for name, a, b in dupes:
+        err(f"flow '{name}' is defined twice: {os.path.relpath(a, root)} and {os.path.relpath(b, root)}")
+    for name, p in sorted(flows.items()):
+        for e in validate_flow(parse_flow(p), skills):
+            err(f"{os.path.relpath(p, root)}: {e}")
 
     models = load_models(root, element)
     for mname, model in models.items():
@@ -602,6 +625,291 @@ def git_hooks_dir(root):
     return os.path.join(root, r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
 
 
+# ---------------------------------------------------------------- flows
+# A flow is an ordered set of steps, usually skills (FLOW.md). A run is a
+# stamped record whose append-only log is the state; `flow done` refuses
+# out-of-order or evidence-free completion. Same model as galt crew requests
+# (stage list + gates + event log), but authored as data.
+
+RUNS = ".rasa/local/runs"
+STEP_KEYS = ("skill", "needs", "done_when", "evidence", "approval", "optional")
+
+
+def flow_dirs(root, element):
+    if element:
+        return [os.path.join(root, "content/flows")]
+    return [os.path.join(root, ".rasa/flows"), os.path.join(root, ".rasa/local/flows")]
+
+
+def find_flows(root, element):
+    """name → path of FLOW.md. Elements install under .rasa/flows/<repo>/<name>/."""
+    found, dupes = {}, []
+    for base in flow_dirs(root, element):
+        for r, _, fs in os.walk(base) if os.path.isdir(base) else []:
+            if "FLOW.md" in fs:
+                name = os.path.basename(r)
+                if name in found:
+                    dupes.append((name, found[name], os.path.join(r, "FLOW.md")))
+                found[name] = os.path.join(r, "FLOW.md")
+    return found, dupes
+
+
+def parse_flow(path):
+    fm, body = read_frontmatter(path)
+    flow = {"path": path, "meta": fm or {}, "steps": [], "errors": []}
+    if fm is None:
+        flow["errors"].append("no frontmatter")
+        return flow
+    if "## Steps" not in body:
+        flow["errors"].append("no '## Steps' section")
+        return flow
+    steps_text = body.split("## Steps", 1)[1].split("\n## ", 1)[0]
+    cur = None
+    for line in steps_text.splitlines():
+        m = re.match(r"^###\s+(?:\d+\.\s*)?([a-z0-9-]+)\s*$", line)
+        if m:
+            cur = {"id": m.group(1), "guidance": []}
+            flow["steps"].append(cur)
+            continue
+        if cur is None:
+            continue
+        m = re.match(r"^-\s+\*{0,2}([a-z_ ]+?)\*{0,2}:\*{0,2}\s*(.*)$", line)
+        key = m.group(1).strip().replace(" ", "_") if m else None
+        if key in STEP_KEYS:
+            cur[key] = m.group(2).strip()
+        elif line.strip():
+            cur["guidance"].append(line)
+    ids = [s["id"] for s in flow["steps"]]
+    for i, s in enumerate(flow["steps"]):
+        needs = s.get("needs")
+        if needs is None:
+            s["needs"] = [ids[i - 1]] if i else []
+        else:
+            s["needs"] = [n.strip() for n in needs.replace("none", "").split(",") if n.strip()]
+        s["evidence"] = s.get("evidence", "required").lower()
+        s["approval"] = s.get("approval", "none").lower()
+        s["optional"] = s.get("optional", "false").lower() == "true"
+        s["skill"] = s.get("skill", "").strip("` ")
+    return flow
+
+
+def validate_flow(flow, skills):
+    errs = list(flow["errors"])
+    meta, steps = flow["meta"], flow["steps"]
+    name = os.path.basename(os.path.dirname(flow["path"]))
+    if meta.get("name") != name:
+        errs.append(f"name '{meta.get('name')}' ≠ folder '{name}'")
+    desc = meta.get("description") or ""
+    if not isinstance(desc, str) or len(desc) < 40 or desc.startswith("TODO"):
+        errs.append("description missing, stub-short or still TODO")
+    if not steps:
+        errs.append("no steps")
+    seen = []
+    for s in steps:
+        if s["id"] in seen:
+            errs.append(f"step '{s['id']}' appears twice")
+        for n in s["needs"]:
+            if n not in seen:
+                errs.append(f"step '{s['id']}' needs '{n}', which isn't an earlier step")
+        if not s.get("done_when") or s["done_when"].startswith("TODO"):
+            errs.append(f"step '{s['id']}': 'done when' is missing or TODO")
+        if s["evidence"] not in ("required", "optional"):
+            errs.append(f"step '{s['id']}': evidence must be required|optional")
+        if s["approval"] not in ("none", "person"):
+            errs.append(f"step '{s['id']}': approval must be none|person")
+        sk = s["skill"].lstrip("/")
+        if sk and skills is not None and sk not in skills:
+            errs.append(f"step '{s['id']}': skill '/{sk}' isn't installed")
+        seen.append(s["id"])
+    return errs
+
+
+def installed_skills(root, element):
+    bases = ["content/skills"] if element else list(RUNTIME_SKILL_DIRS)
+    names = set()
+    for b in bases:
+        d = os.path.join(root, b)
+        names |= set(os.listdir(d)) if os.path.isdir(d) else set()
+    return names
+
+
+def load_run(root, run):
+    path = os.path.join(root, RUNS, f"{run}.md")
+    if not os.path.isfile(path):
+        raise Refused(f"no run '{run}' (runs live in {RUNS}/) — `rasa flow start <flow> <slug>`")
+    fm, body = read_frontmatter(path)
+    log = []
+    for line in body.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.startswith("|") and len(cells) == 5 and cells[0] not in ("when", "---", ""):
+            log.append(dict(zip(("when", "step", "event", "by", "evidence"), cells)))
+    return path, fm or {}, log
+
+
+def run_state(flow, log):
+    closed = {e["step"]: e["event"] for e in log if e["event"] in ("done", "skipped")}
+    nxt = [s for s in flow["steps"] if s["id"] not in closed]
+    ready = [s for s in nxt if all(n in closed for n in s["needs"])]
+    return closed, nxt, ready
+
+
+def append_log(path, fm, step, event, by, evidence, status=None, current=None):
+    text = open(path, encoding="utf-8").read()
+    cell = lambda v: str(v).replace("|", "/").replace("\n", " ")
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    text = text.rstrip("\n") + f"\n| {stamp} | {cell(step)} | {event} | {cell(by)} | {cell(evidence)} |\n"
+    if status:
+        text = re.sub(r"(?m)^status: .*$", f"status: {status}", text, count=1)
+    if current is not None:
+        text = re.sub(r"(?m)^current: .*$", f"current: {current}", text, count=1)
+    open(path, "w", encoding="utf-8").write(text)
+
+
+def step_line(s):
+    bits = [f"{s['id']}"]
+    if s["skill"]:
+        bits.append(s["skill"])
+    bits.append(f"done when: {s.get('done_when', '?')}")
+    if s["approval"] == "person":
+        bits.append("needs a person's approval")
+    if s["optional"]:
+        bits.append("optional")
+    return " — ".join(bits)
+
+
+def flow_cmd(args, root, element):
+    sub, rest = (args[0], args[1:]) if args else ("list", [])
+    opts, pos = {}, []
+    it = iter(rest)
+    for a in it:
+        if a.startswith("--"):
+            opts[a[2:]] = next(it, "")
+        else:
+            pos.append(a)
+    flows, _ = find_flows(root, element)
+
+    def get_flow(name):
+        if name not in flows:
+            raise Refused(f"no flow '{name}' — `rasa flow list`, or `rasa new flow {name}`")
+        return parse_flow(flows[name])
+
+    if sub == "list":
+        for n, p in sorted(flows.items()):
+            f = parse_flow(p)
+            print(f"{n:24} {len(f['steps'])} steps  {' → '.join(s['id'] for s in f['steps'])}")
+        if not flows:
+            print("no flows — `rasa new flow <name>`")
+        return 0
+    if sub == "show":
+        if not pos:
+            die("usage: rasa flow show <flow>", 2)
+        f = get_flow(pos[0])
+        print(f"{pos[0]} — {f['meta'].get('description', '')}\n")
+        for i, s in enumerate(f["steps"], 1):
+            print(f"{i}. {step_line(s)}")
+            for g in s["guidance"]:
+                print(f"   {g.strip()}")
+        return 0
+    if sub == "start":
+        if len(pos) < 2:
+            die("usage: rasa flow start <flow> <slug>", 2)
+        f = get_flow(pos[0])
+        if not KEBAB.match(pos[1]):
+            die(f"'{pos[1]}' must be kebab-case", 2)
+        errs = validate_flow(f, installed_skills(root, element))
+        if errs:
+            raise Refused(f"flow '{pos[0]}' is invalid: " + "; ".join(errs))
+        run = f"{pos[0]}-{pos[1]}"
+        path = os.path.join(root, RUNS, f"{run}.md")
+        first = f["steps"][0]["id"]
+        write_new(path, f"---\nname: {run}\nkind: flow-run\nflow: {pos[0]}\ncreated: {today()}\n"
+                        f"status: active\ncurrent: {first}\n---\n\n# {pos[0]} — {pos[1]}\n\n"
+                        f"| when | step | event | by | evidence |\n|---|---|---|---|---|\n")
+        append_log(path, {}, "—", "start", opts.get("by", "agent"), opts.get("note", ""))
+        print(f"next: {step_line(f['steps'][0])}")
+        return 0
+    if sub in ("status", "next"):
+        runs = [pos[0]] if pos else active_runs(root)
+        if not runs:
+            print("no active flow runs")
+            return 0
+        for run in runs:
+            path, fm, log = load_run(root, run)
+            f = get_flow(fm.get("flow", ""))
+            closed, nxt, ready = run_state(f, log)
+            print(f"{run} [{fm.get('status')}] {len(closed)}/{len(f['steps'])} — "
+                  + " → ".join(("✓" if s["id"] in closed else "·") + s["id"] for s in f["steps"]))
+            for s in ready:
+                print(f"  next: {step_line(s)}")
+        return 0
+    if sub in ("done", "skip", "abandon"):
+        if not pos or (sub != "abandon" and len(pos) < 2):
+            die(f"usage: rasa flow {sub} <run>" + ("" if sub == "abandon" else " <step>")
+                + (" --evidence \"…\" [--approved-by <person>]" if sub == "done" else " --reason \"…\""), 2)
+        path, fm, log = load_run(root, pos[0])
+        if fm.get("status") != "active":
+            raise Refused(f"run '{pos[0]}' is {fm.get('status')}, not active")
+        if sub == "abandon":
+            if not opts.get("reason"):
+                die("abandon needs --reason \"…\"", 2)
+            append_log(path, fm, "—", "abandoned", opts.get("by", "agent"), opts["reason"], status="abandoned")
+            print(f"{pos[0]} abandoned")
+            return 0
+        f = get_flow(fm.get("flow", ""))
+        step = next((s for s in f["steps"] if s["id"] == pos[1]), None)
+        if not step:
+            raise Refused(f"flow '{f['meta'].get('name')}' has no step '{pos[1]}' "
+                          f"(steps: {', '.join(s['id'] for s in f['steps'])})")
+        closed, _, _ = run_state(f, log)
+        if step["id"] in closed:
+            raise Refused(f"step '{step['id']}' is already {closed[step['id']]}")
+        missing = [n for n in step["needs"] if n not in closed]
+        override = opts.get("override")
+        if missing and not override:
+            raise Refused(f"step '{step['id']}' needs {', '.join(missing)} first. To proceed anyway, "
+                          f"rerun with --override \"<why>\" (it is logged)")
+        if sub == "done":
+            if step["evidence"] == "required" and not opts.get("evidence"):
+                raise Refused(f"step '{step['id']}' needs --evidence \"<what proves it: a path, PR, "
+                              f"test output>\" — done when: {step.get('done_when')}")
+            if step["approval"] == "person" and not opts.get("approved-by"):
+                raise Refused(f"step '{step['id']}' needs a person's approval — "
+                              f"--approved-by <name>, after they actually approve")
+            by = opts.get("approved-by") or opts.get("by", "agent")
+            evidence = opts.get("evidence", "")
+        else:
+            if not opts.get("reason"):
+                die("skip needs --reason \"…\"", 2)
+            if not step["optional"] and not override:
+                raise Refused(f"step '{step['id']}' isn't optional — skip it only with "
+                              f"--override \"<why>\" (logged)")
+            by, evidence = opts.get("by", "agent"), opts["reason"]
+        if override:
+            append_log(path, fm, step["id"], "override", opts.get("by", "agent"), override)
+        closed[step["id"]] = "done"
+        _, nxt, ready = run_state(f, log + [{"step": step["id"], "event": "done"}])
+        status = "complete" if not nxt else None
+        append_log(path, fm, step["id"], "done" if sub == "done" else "skipped", by, evidence,
+                   status=status, current=(ready[0]["id"] if ready else ("—" if not nxt else "blocked")))
+        if status:
+            print(f"{pos[0]} complete")
+        for s in ready:
+            print(f"next: {step_line(s)}")
+        return 0
+    die("usage: rasa flow list|show|start|status|done|skip|abandon …", 2)
+
+
+def active_runs(root):
+    d = os.path.join(root, RUNS)
+    out = []
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if f.endswith(".md"):
+            fm, _ = read_frontmatter(os.path.join(d, f))
+            if fm and fm.get("kind") == "flow-run" and fm.get("status") == "active":
+                out.append(f[:-3])
+    return out
+
+
 # ---------------------------------------------------------------- status
 
 def status(root, element, hook):
@@ -622,6 +930,19 @@ def status(root, element, hook):
         n = len([d for d in os.listdir(os.path.join(root, ".agents/skills"))
                  if not d.startswith(".")]) if os.path.isdir(os.path.join(root, ".agents/skills")) else 0
         lines.append(f"{n} skill(s). Deployment layer: .rasa/deployment.md. Identity: /whoami.")
+        flows, _ = find_flows(root, element)
+        if flows:
+            lines.append("Flows: " + ", ".join(sorted(flows)) + " — `/flow <name>` to run one.")
+        for run in active_runs(root):
+            try:
+                _, fm, log = load_run(root, run)
+                f = parse_flow(flows[fm["flow"]])
+                closed, _, ready = run_state(f, log)
+                nxt = "; ".join(step_line(s) for s in ready) or "blocked"
+                lines.append(f"ACTIVE FLOW RUN {run} ({len(closed)}/{len(f['steps'])}): next {nxt}. "
+                             f"Close each step with `.rasa/bin/rasa flow done {run} <step> --evidence …`.")
+            except (KeyError, Refused):
+                lines.append(f"ACTIVE FLOW RUN {run}: its flow is missing — `rasa flow status {run}`.")
     if element:
         brain = os.path.normpath(os.path.join(HERE, "..", "BRAIN.md"))
         lines.append(f"Before creating ANY structure: read {brain} and the rules beside it, then use "
@@ -664,6 +985,8 @@ def main(argv):
             return mirror(root, "--force" in rest)
         if cmd == "status":
             return status(root, element, "--hook" in rest)
+        if cmd == "flow":
+            return flow_cmd(rest, root, element)
         if cmd == "hooks":
             sub = rest[0] if rest else "list"
             only = next((rest[i + 1] for i, a in enumerate(rest) if a == "--only" and i + 1 < len(rest)), None)

@@ -1,7 +1,7 @@
 # Authoring rules
 
 How any piece of a brain gets made: skill, script, rule, agent, stamp model,
-record, hook. Read this before adding or reshaping one. The template is the
+record, hook, flow. Read this before adding or reshaping one. The template is the
 contract; `rasa check` enforces it.
 
 ## The lifecycle
@@ -19,12 +19,15 @@ contract; `rasa check` enforces it.
 5. **Automate what must happen every time.** If a step must run on every
    session, commit, or tool call, it's a hook, not an instruction someone has
    to remember. See `hook-rules.md`.
-6. **Fill every TODO.** A trigger surface (skill or agent `description`, rule
+6. **Chain what has an order.** When several skills must run in sequence
+   with gates between them, that's a flow, not prose in a skill. See
+   `flow-rules.md`.
+7. **Fill every TODO.** A trigger surface (skill or agent `description`, rule
    H1) still reading TODO fails the check. Never invent a behavior the user
    didn't describe; leave a TODO and ask.
-7. **Check.** `.rasa/bin/rasa check` passes. In an Element repo it also runs
+8. **Check.** `.rasa/bin/rasa check` passes. In an Element repo it also runs
    `bin/check-manifest`.
-8. **Record.** In a project: a decision worth keeping is a `decision` record
+9. **Record.** In a project: a decision worth keeping is a `decision` record
    (`rasa new record decision <name>`). In an Element: a CHANGELOG entry and a
    version bump.
 

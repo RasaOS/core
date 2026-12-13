@@ -21,6 +21,7 @@ agents and new folders all go through:
 .rasa/bin/rasa new record <model> <name>     # a stamped document, filed by its model
 .rasa/bin/rasa new hook <name> --event <E>   # automation, registered for every runtime
 .rasa/bin/rasa new agent <name>              # a subagent definition
+.rasa/bin/rasa new flow <name>               # an ordered set of skills with gates
 .rasa/bin/rasa check                         # run after every change; must pass
 ```
 
@@ -36,6 +37,7 @@ Then fill every TODO, and run `check`.
 | A document other skills or scripts need to read | a **stamp model** + **records** |
 | Something that must happen without anyone remembering | a **hook** |
 | A file shape you'll make more than twice | a **template** in `.rasa/local/templates/` |
+| A sequence of skills whose order or gates matter | a **flow** (`/flow` runs it) |
 
 Proactively offer these. When a conversation produces a repeatable procedure,
 a standing rule, or a record worth keeping, say so and propose the artifact.
@@ -45,7 +47,14 @@ Don't create it silently.
 
 - `.rasa/rules/structure-rules.md` — where everything lives; who owns it.
 - `.rasa/rules/authoring-rules.md` — the lifecycle: scaffold → split → stamp → automate → check → record.
-- `.rasa/rules/script-rules.md` · `stamp-rules.md` · `hook-rules.md` · `output-rules.md`.
+- `.rasa/rules/script-rules.md` · `stamp-rules.md` · `hook-rules.md` · `flow-rules.md` · `output-rules.md`.
+
+## Flows
+
+A flow chains skills with a gate on each step. `rasa flow list` shows them;
+`/flow <name>` runs one. If the session-start context lists an **ACTIVE FLOW
+RUN**, resume it before starting anything else in that area. Close each step
+with `.rasa/bin/rasa flow done <run> <step> --evidence "…"`.
 
 ## What's here
 

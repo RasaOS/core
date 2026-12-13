@@ -5,6 +5,15 @@ or any loop that reads `AGENTS.md`. Seeded once by a RasaOS Element's
 `bin/init`; the project owns it and edits it freely. Agent-specific files
 (`CLAUDE.md`, …) import this one and add only what is specific to that agent.
 
+## Growing this brain (read first)
+
+**Before creating any structure (a skill, script, rule, template, stamp model,
+record, hook or folder), read `.rasa/BRAIN.md` and create it with
+`.rasa/bin/rasa new …`.** Never freehand the shape. Run `.rasa/bin/rasa check`
+after every change. When a conversation produces a repeatable procedure, a
+standing rule, or a record worth keeping, propose the artifact (`/scaffold`,
+`/codify`).
+
 ## Who this project is
 
 Run `/whoami`, or read:
@@ -30,6 +39,8 @@ other `AGENTS.md` agents) and the identical `.claude/skills/<name>/SKILL.md`
 - `/whoami` — the composed identity of this project.
 - `/sync` — pull upstream changes for installed Elements (never auto-commits).
 - `/promote` — send a local improvement back to the Element that owns it, as a PR.
+- `/scaffold` — create new structure the RasaOS way.
+- `/codify` — turn a decision from the conversation into a durable rule.
 
 ## Conventions
 

@@ -2,13 +2,13 @@
   "$schema": "https://rasa-os.github.io/schema/rasa.schema.v1.json",
   "contract_version": "1.4.0",
   "name": "rasa.core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "kind": "core",
   "aliases": [
     "core",
     "rasa-core"
   ],
-  "description": "RasaOS · Core. The singleton L1 foundation every Element stands on (canon Spec §6: exactly one core, dotted name rasa.core). Per canon SA-036 it is the SOLE shipper of the universal brain layer: the /sync, /promote and /whoami skills, the reference bin/init, the runtime-neutral substrate state under .rasa/ (multi-Element lockfile, pinned kit clones, per-Element identity, deployment layer), and the AGENTS.md session contract shared by Claude Code, Codex and other agent loops. Other Elements declare requires.elements: [rasa.core] instead of shipping copies. v0.2.0 ships the sync/identity/runtime layer; the Phase 2 extraction of universal rules and skills (handoff, resume, codify, onboard, new-skill, update-docs; output/authoring/contract rules) is next.",
+  "description": "RasaOS · Core. The singleton L1 foundation every Element stands on (canon Spec §6: exactly one core, dotted name rasa.core). Per canon SA-036 it is the SOLE shipper of the universal brain layer: the /sync, /promote and /whoami skills, the reference bin/init, the runtime-neutral substrate state under .rasa/ (multi-Element lockfile, pinned kit clones, per-Element identity, deployment layer), and the AGENTS.md session contract shared by Claude Code, Codex and other agent loops. Other Elements declare requires.elements: [rasa.core] instead of shipping copies. v0.3.0 adds the authoring layer: the `rasa` CLI (new / check / mirror / hooks / status), templates, stamp models, rules for structure, authoring, scripts, stamps, hooks and output, the session-start and pre-commit hooks for Claude Code, Codex and git, .rasa/BRAIN.md, and the /scaffold and /codify skills, so any agent in any RasaOS project grows the brain the same way.",
   "source": {
     "repo": "https://github.com/RasaOS/core",
     "branch": "main"
@@ -28,48 +28,84 @@
     "identity": {
       "one_liner": "the RasaOS L1 shared foundation every Element depends on",
       "role": "core",
-      "subject": "the shared brain layer — sync, identity, and the runtime-neutral agent contract",
+      "subject": "the shared brain layer — sync, identity, authoring (structure, scripts, templates, stamps, hooks) and the runtime-neutral agent contract",
       "goal": "give every RasaOS project one way to track, sync and identify its installed Elements, for any agent runtime"
     }
   },
   "element": {
-    "description": "Files mirrored into the install target (ELEMENT_CONTRACT §7). Every .claude/skills/ entry is also mirrored to .agents/skills/ by bin/init (SA-036 SC-005).",
+    "description": "Files mirrored into the install target (ELEMENT_CONTRACT §7). .claude/skills/ entries are also mirrored to .agents/skills/ by bin/init (SA-036 SC-005).",
     "files": [
       {
         "from": "content/skills/sync/",
         "to": ".claude/skills/sync/",
         "policy": "directory-mirror",
-        "note": "/sync — pull upstream changes for every installed Element (SA-036)."
+        "note": "/sync (also mirrored to .agents/skills/)."
       },
       {
         "from": "content/skills/promote/",
         "to": ".claude/skills/promote/",
         "policy": "directory-mirror",
-        "note": "/promote — PR a local improvement to the Element that owns it (SA-036)."
+        "note": "/promote (also mirrored to .agents/skills/)."
       },
       {
         "from": "content/skills/whoami/",
         "to": ".claude/skills/whoami/",
         "policy": "directory-mirror",
-        "note": "/whoami — the project's identity from its primary Element + deployment layer (SA-036 SC-004)."
+        "note": "/whoami (also mirrored to .agents/skills/)."
       },
       {
-        "from": "content/skills/",
-        "to": ".claude/skills/",
-        "policy": "opt-in",
-        "note": "Phase 2 target: universal skills extracted from the templates and rasa.domain.code."
+        "from": "content/skills/scaffold/",
+        "to": ".claude/skills/scaffold/",
+        "policy": "directory-mirror",
+        "note": "/scaffold (also mirrored to .agents/skills/)."
+      },
+      {
+        "from": "content/skills/codify/",
+        "to": ".claude/skills/codify/",
+        "policy": "directory-mirror",
+        "note": "/codify (also mirrored to .agents/skills/)."
+      },
+      {
+        "from": "content/BRAIN.md",
+        "to": ".rasa/BRAIN.md",
+        "policy": "file-replace",
+        "note": "How this brain is built and grown — read before creating structure. Pointed to by AGENTS.md, imported by CLAUDE.md."
+      },
+      {
+        "from": "content/bin/",
+        "to": ".rasa/bin/",
+        "policy": "directory-mirror",
+        "note": "The rasa CLI: new / check / mirror / hooks / status."
       },
       {
         "from": "content/rules/",
         "to": ".rasa/rules/",
-        "policy": "opt-in",
-        "note": "Phase 2 target: universal rules (output, authoring, contract), installed runtime-neutral under .rasa/rules/."
+        "policy": "directory-mirror",
+        "note": "structure, authoring, script, stamp, hook and output rules."
+      },
+      {
+        "from": "content/templates/",
+        "to": ".rasa/templates/",
+        "policy": "directory-mirror",
+        "note": "Skeletons rasa new copies (skill, script, rule, agent, stamp, record, hook)."
+      },
+      {
+        "from": "content/stamps/",
+        "to": ".rasa/stamps/",
+        "policy": "directory-mirror",
+        "note": "Core stamp models (decision, handoff)."
+      },
+      {
+        "from": "content/hooks/",
+        "to": ".rasa/hooks/",
+        "policy": "directory-mirror",
+        "note": "session-start (Claude Code + Codex) and pre-commit (git). Registered by `rasa hooks install`, never by install."
       },
       {
         "from": "content/agents/",
         "to": ".claude/agents/",
         "policy": "opt-in",
-        "note": "Phase 2 target: universal subagent definitions, if any prove generic."
+        "note": "Reserved: universal subagent definitions, if any prove generic."
       }
     ]
   },

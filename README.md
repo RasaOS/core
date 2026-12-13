@@ -4,7 +4,7 @@
 **Repo / folder:** `core`
 **Kind:** `core` (canon Spec §6 — singleton)
 **Contract:** Element Contract v1.4.0 (canon SA-036)
-**Version:** 0.2.0
+**Version:** 0.3.0
 
 ## What this Element is
 
@@ -22,6 +22,38 @@ any kind and for any agent runtime, gets from `rasa.core`:
 
 `rasa.core` is one of two canon singletons (with `rasa.kernel`); the name has
 no `.identifier` suffix (Spec §3 exception). It depends on nothing.
+
+## How the brain grows (v0.3.0)
+
+Every agent in every RasaOS project grows the brain the same way. Three
+mechanisms make sure it actually happens:
+
+1. **It is always told.** `AGENTS.md` says "read `.rasa/BRAIN.md` before
+   creating structure". `CLAUDE.md` imports both files. The `session-start`
+   hook repeats it into the context of every Claude Code and Codex session.
+2. **It has a tool, not a description.** `.rasa/bin/rasa new
+   skill|script|rule|agent|stamp|record|hook` picks the folder, applies the
+   template, writes both runtime copies, and in an Element repo registers the
+   file in `rasa.json`.
+3. **It gets checked.** `.rasa/bin/rasa check` validates skills, rules,
+   agents, hooks, stamp models and every record against its model. The git
+   `pre-commit` hook runs it for every committer.
+
+| Piece | Installed at | What it is |
+|---|---|---|
+| `BRAIN.md` | `.rasa/BRAIN.md` | the map: when to make a skill / script / rule / stamp / hook / template |
+| `bin/rasa` | `.rasa/bin/rasa` | `new`, `check`, `mirror`, `hooks install/list/remove`, `status` |
+| `rules/` | `.rasa/rules/` | structure, authoring, script, stamp, hook, output |
+| `templates/` | `.rasa/templates/` | SKILL, script, rule, agent, stamp model, record, hook |
+| `stamps/` | `.rasa/stamps/` | `decision`, `handoff` record models |
+| `hooks/` | `.rasa/hooks/` | `session-start` (Claude Code + Codex), `pre-commit` (git) |
+| `/scaffold` | skill | asks the design questions, runs `rasa new`, fills it, checks it |
+| `/codify` | skill | a conversation's decision → a rule every runtime reads (+ a script or hook if it's mechanical) |
+
+Hooks are installed on request (`.rasa/bin/rasa hooks install`), never by
+`bin/init`, because they change what runs on someone's machine. Until they
+are installed, `rasa check` warns. Codex asks you to trust a project hook
+once (`/hooks`).
 
 ## What an install lays down
 
@@ -70,9 +102,13 @@ core/
 ├── rasa.json · VERSION · README.md · CLAUDE.md · CHANGELOG.md · LICENSE
 ├── bin/init                 reference installer (SA-036 SC-006)
 ├── bin/check-manifest       every tracked content/ + seed/ file is registered
-├── content/skills/{sync,promote,whoami}/SKILL.md
-├── content/rules/           Phase 2 (empty)
-├── content/agents/          Phase 2 (empty)
+├── content/BRAIN.md · content/bin/rasa
+├── content/skills/{sync,promote,whoami,scaffold,codify}/SKILL.md
+├── content/rules/           structure · authoring · script · stamp · hook · output
+├── content/templates/       the skeletons `rasa new` copies
+├── content/stamps/          decision · handoff
+├── content/hooks/           session-start · pre-commit
+├── content/agents/          reserved (empty)
 └── seed/{AGENTS.md,CLAUDE.md,deployment.md}.template
 ```
 
@@ -82,9 +118,10 @@ The remaining universal layer still ships inside the templates
 (`domain-core`, `module-core`) and `rasa.domain.code`. It moves here together,
 because the pieces depend on each other:
 
-- skills `handoff`, `resume`, `codify`, `onboard`, `new-skill`, `update-docs`
-- rules `output-rules`, `authoring-rules`, `contract-rules`, plus the
-  `SKILL.md` template and `bin/check-shape` that `new-skill` relies on
+- skills `handoff`, `resume`, `onboard`, `update-docs` (`codify` and
+  `new-skill` → `/scaffold` landed in 0.3.0, as did the authoring and output
+  rules, the templates, and `rasa check`, which replaces `bin/check-shape`)
+- `contract-rules`
 - from `domain-code`, after a per-file read: `craft-rules`, `stamps`,
   `vocabulary`, `output-styles`, `autonomy-rules`, `secrets-rules`, and skills
   such as `save`, `audit`, `lessons`, `decision`

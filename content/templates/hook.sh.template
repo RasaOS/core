@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# {{NAME}} — {{EVENT}} hook. TODO one-line purpose.
+#
+# Registered for every runtime by `rasa new hook` / `rasa hooks install`
+# (Claude Code .claude/settings.json, Codex .codex/hooks.json). Keep it fast
+# and quiet: stdout becomes model context on SessionStart; anything slow or
+# chatty costs every session (.rasa/rules/hook-rules.md).
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+
+# TODO: call a script; keep logic out of this file.

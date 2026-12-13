@@ -1,0 +1,14 @@
+{
+  "name": "handoff",
+  "description": "Where a piece of work stands when a session ends, so the next session resumes without re-deriving it.",
+  "location": "docs/handoffs/*.md",
+  "template": "record.md.template",
+  "fields": {
+    "name":    { "type": "string", "required": true, "description": "kebab-case; equals the filename, e.g. 2026-12-09-core-authoring" },
+    "kind":    { "type": "string", "required": true, "default": "handoff" },
+    "created": { "type": "date",   "required": true },
+    "status":  { "type": "enum",   "required": true, "values": ["open", "resumed", "closed"], "default": "open" },
+    "branch":  { "type": "string", "required": false },
+    "tags":    { "type": "list",   "required": false }
+  }
+}

@@ -1,10 +1,12 @@
 # CLAUDE.md
 
 @AGENTS.md
+@.rasa/BRAIN.md
 
-`AGENTS.md` (imported above) is this project's runtime-neutral contract; it is
-shared with Codex and every other agent. Put project rules there. Keep this
-file for what applies to Claude Code only.
+`AGENTS.md` (the project's contract) and `.rasa/BRAIN.md` (how the brain is
+built and grown), both imported above, are shared with Codex and every other
+agent. Put project rules in `AGENTS.md`. Keep this file for what applies to
+Claude Code only.
 
 ## Claude Code specifics
 

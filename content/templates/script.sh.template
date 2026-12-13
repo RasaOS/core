@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# {{NAME}}.sh — TODO one-line purpose.
+#
+# Plumbing for /{{NAME}}: TODO what this script decides (paths, names, dates,
+# validation, state changes). The agent owns judgment and prose; it passes
+# choices in as flags. This script never prompts.
+#
+# Usage:
+#   {{NAME}}.sh <subcommand> [args]
+#
+# Exit: 0 ok (result on stdout) · 1 operational error · 2 usage error · 3 refused.
+set -euo pipefail
+
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+# Project root: walk up to the nearest .rasa/ (never pwd-relative).
+root() {
+  local d; d="$(pwd)"
+  while [[ "$d" != "/" ]]; do
+    [[ -d "$d/.rasa" ]] && { echo "$d"; return; }
+    d="$(dirname "$d")"
+  done
+  echo "{{NAME}}.sh: no .rasa/ above $(pwd)" >&2; exit 1
+}
+
+cmd_todo() {
+  local r; r="$(root)"
+  echo "TODO: implement; project root is $r"
+}
+
+[[ $# -ge 1 ]] || usage
+sub="$1"; shift
+case "$sub" in
+  todo) cmd_todo "$@" ;;
+  -h|--help) usage ;;
+  *) echo "{{NAME}}.sh: unknown subcommand '$sub'" >&2; usage ;;
+esac

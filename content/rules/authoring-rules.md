@@ -1,7 +1,7 @@
 # Authoring rules
 
 How any piece of a brain gets made: skill, script, rule, agent, stamp model,
-record, hook, flow. Read this before adding or reshaping one. The template is the
+record, hook, flow, function. Read this before adding or reshaping one. The template is the
 contract; `rasa check` enforces it.
 
 ## The lifecycle
@@ -16,7 +16,8 @@ contract; `rasa check` enforces it.
    See `script-rules.md`.
 4. **Stamp what scripts must read.** A document other tools parse gets a stamp
    (YAML frontmatter) defined by a model. See `stamp-rules.md`.
-5. **Automate what must happen every time.** If a step must run on every
+5. **Automate what must happen every time.** Mechanics anyone should trigger
+   with no AI become a function (`function-rules.md`). If a step must run on every
    session, commit, or tool call, it's a hook, not an instruction someone has
    to remember. See `hook-rules.md`.
 6. **Chain what has an order.** When several skills must run in sequence

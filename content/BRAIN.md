@@ -22,6 +22,7 @@ agents and new folders all go through:
 .rasa/bin/rasa new hook <name> --event <E>   # automation, registered for every runtime
 .rasa/bin/rasa new agent <name>              # a subagent definition
 .rasa/bin/rasa new flow <name>               # an ordered set of skills with gates
+.rasa/bin/rasa new function <name>           # deterministic automation, no AI: CLI, hooks, canvas buttons
 .rasa/bin/rasa check                         # run after every change; must pass
 ```
 
@@ -38,6 +39,7 @@ Then fill every TODO, and run `check`.
 | Something that must happen without anyone remembering | a **hook** |
 | A file shape you'll make more than twice | a **template** in `.rasa/local/templates/` |
 | A sequence of skills whose order or gates matter | a **flow** (`/flow` runs it) |
+| Mechanics a person, hook or button should trigger with no AI | a **function** (`rasa fn run`) |
 
 Proactively offer these. When a conversation produces a repeatable procedure,
 a standing rule, or a record worth keeping, say so and propose the artifact.
@@ -47,7 +49,7 @@ Don't create it silently.
 
 - `.rasa/rules/structure-rules.md` — where everything lives; who owns it.
 - `.rasa/rules/authoring-rules.md` — the lifecycle: scaffold → split → stamp → automate → check → record.
-- `.rasa/rules/script-rules.md` · `stamp-rules.md` · `hook-rules.md` · `flow-rules.md` · `output-rules.md`.
+- `.rasa/rules/script-rules.md` · `stamp-rules.md` · `hook-rules.md` · `flow-rules.md` · `function-rules.md` · `output-rules.md`.
 
 ## Flows
 
@@ -55,6 +57,13 @@ A flow chains skills with a gate on each step. `rasa flow list` shows them;
 `/flow <name>` runs one. If the session-start context lists an **ACTIVE FLOW
 RUN**, resume it before starting anything else in that area. Close each step
 with `.rasa/bin/rasa flow done <run> <step> --evidence "…"`.
+
+## Functions
+
+Deterministic automations with no AI involved: `rasa fn list`. When one does
+what you're about to do by hand, run it (`.rasa/bin/rasa fn run <name>`).
+Core's `snapshot` saves the working tree to a git ref without touching it.
+Once `rasa fn hooks` has been run, it saves after every agent turn.
 
 ## What's here
 

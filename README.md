@@ -4,7 +4,7 @@
 **Repo / folder:** `core`
 **Kind:** `core` (canon Spec §6 — singleton)
 **Contract:** Element Contract v1.4.0 (canon SA-036)
-**Version:** 0.4.0
+**Version:** 0.5.0
 
 ## What this Element is
 
@@ -80,6 +80,33 @@ flows are data that a person writes, not stages fixed in code. Core ships
 `grow-skill`. Elements ship their own under `content/flows/`, installed to
 `.rasa/flows/<repo>/`.
 
+## Functions (v0.5.0)
+
+A **function** is a named, deterministic script, with no AI involved:
+`function.json` (its contract) + `run`. It's for anything a person, a hook or a
+button should trigger directly: save work, export, sync, rebuild.
+
+| Caller | How |
+|---|---|
+| CLI / agent | `.rasa/bin/rasa fn run <name> k=v` (`--json` for a machine result) |
+| Hooks | `"triggers": ["Stop", "git:post-commit", …]`, then `rasa fn hooks` (Claude Code, Codex, git). A failure is logged and never blocks, unless the function sets `"gate": true` |
+| Canvas | `"expose": {"canvas": true}`, then `rasa fn canvas <name>` prints a `button-row` button (`intent: "fn:<name>"`) or an `html-embed` `window.rasa.emit("fn:<name>", …)` |
+| Kernel / API | `rasa fn run <name> --stdin --json --source canvas`: stdin `{"args": …}`, stdout `{ok, exit, stdout, stderr, ms}` |
+
+- **Arguments** are typed and validated before the script runs (`string`,
+  `int`, `bool`, `enum`), and arrive as `RASA_ARG_<NAME>` plus JSON on stdin.
+  They never pass through a shell.
+- **Every run is logged** to `.rasa/log/functions.jsonl` (gitignored), with a
+  per-function timeout.
+- **Core ships `snapshot`:** it saves the whole working tree, untracked files
+  included, to `refs/rasa/snapshots/<stamp>` without touching the tree, index
+  or branch. It is triggered on `Stop`, so work is saved after every agent
+  turn.
+
+> The canvas path needs the kernel to send `fn:` actions to this runner
+> without the model (canon proposal SA-037). Until then a `fn:` button reaches
+> the AI turn as an ordinary canvas interaction.
+
 ## What an install lays down
 
 ```
@@ -130,7 +157,8 @@ core/
 ├── content/BRAIN.md · content/bin/rasa
 ├── content/skills/{sync,promote,whoami,scaffold,codify,flow}/SKILL.md
 ├── content/flows/grow-skill/FLOW.md
-├── content/rules/           structure · authoring · script · stamp · hook · flow · output
+├── content/functions/snapshot/{function.json,run}
+├── content/rules/           structure · authoring · script · stamp · hook · flow · function · output
 ├── content/templates/       the skeletons `rasa new` copies
 ├── content/stamps/          decision · handoff · flow-run
 ├── content/hooks/           session-start · pre-commit

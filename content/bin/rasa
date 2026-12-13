@@ -22,6 +22,12 @@ Usage:
   rasa flow done <run> <step> --evidence "…" [--approved-by <person>] [--override "why"]
   rasa flow skip <run> <step> --reason "…" [--override "why"]
   rasa flow abandon <run> --reason "…"
+  rasa new function <name>                 a deterministic, no-AI function (function.json + run)
+  rasa fn list | show <name>               what functions exist; one function's contract
+  rasa fn run <name> [k=v …] [--json] [--stdin] [--source cli|hook|canvas|api]
+  rasa fn trigger <Event>                  run every function triggered by a hook event (hooks call this)
+  rasa fn hooks                            register each function's triggers (Claude Code, Codex, git)
+  rasa fn canvas <name>                    the button / html-embed snippet that calls it
   rasa check                               validate structure; non-zero on any error
   rasa mirror                              copy project skills .agents/skills → .claude/skills
   rasa hooks install|list|remove [--only claude|codex|git]
@@ -173,7 +179,7 @@ def register(root, frm, to, policy="directory-mirror"):
 
 def new(args, root, element):
     if not args:
-        die("usage: rasa new skill|script|rule|agent|stamp|record|hook|flow …", 2)
+        die("usage: rasa new skill|script|rule|agent|stamp|record|hook|flow|function …", 2)
     kind, rest = args[0], args[1:]
     flags = {a for a in rest if a.startswith("--")}
     pos = [a for a in rest if not a.startswith("--")]
@@ -281,8 +287,17 @@ def new(args, root, element):
                   render(template("FLOW.md.template", root, element), NAME=name))
         if element:
             register(root, "content/flows/", f".rasa/flows/{element_ns(root)}")
+    elif kind == "function":
+        need(1, "function <name>")
+        name = pos[0]
+        d = os.path.join(root, "content/functions" if element else ".rasa/local/functions", name)
+        write_new(os.path.join(d, "function.json"), render(template("function.json.template", root, element), NAME=name))
+        write_new(os.path.join(d, "run"), render(template("function-run.template", root, element), NAME=name),
+                  executable=True)
+        if element:
+            register(root, "content/functions/", f".rasa/functions/{element_ns(root)}")
     else:
-        die(f"unknown kind '{kind}' (skill, script, rule, agent, stamp, record, hook, flow)", 2)
+        die(f"unknown kind '{kind}' (skill, script, rule, agent, stamp, record, hook, flow, function)", 2)
 
 
 def new_script_in(skill_dir, name, root, element):
@@ -415,6 +430,13 @@ def check(root, element):
     for name, p in sorted(flows.items()):
         for e in validate_flow(parse_flow(p), skills):
             err(f"{os.path.relpath(p, root)}: {e}")
+
+    fns, fdupes = find_functions(root, element)
+    for name, a, b in fdupes:
+        err(f"function '{name}' is defined twice: {os.path.relpath(a, root)} and {os.path.relpath(b, root)}")
+    for name, d in sorted(fns.items()):
+        for e in validate_fn(load_fn(d)):
+            err(f"{os.path.relpath(d, root)}/function.json: {e}")
 
     models = load_models(root, element)
     for mname, model in models.items():
@@ -910,6 +932,290 @@ def active_runs(root):
     return out
 
 
+# ---------------------------------------------------------------- functions
+# A function is a named, deterministic script: no model involved. Hooks, git,
+# the CLI and (once the kernel routes `fn:` actions, canon proposal SA-037) a
+# canvas button all call the same runner, with the same contract:
+#   stdin  {"fn", "args", "source", "event"}   env RASA_FN RASA_SOURCE RASA_ROOT RASA_ARG_<NAME>
+#   stdout the result · stderr diagnostics · exit 0 ok / 1 error / 2 usage / 3 refused
+# Every run is appended to .rasa/log/functions.jsonl (gitignored).
+
+FN_AGENT_EVENTS = ("SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse",
+                   "Stop", "SubagentStop", "PreCompact")
+FN_GIT_EVENTS = ("git:pre-commit", "git:post-commit", "git:pre-push", "git:post-merge", "git:post-checkout")
+FN_ARG_TYPES = ("string", "int", "bool", "enum")
+FN_LOG = ".rasa/log/functions.jsonl"
+
+
+def fn_dirs(root, element):
+    if element:
+        return [os.path.join(root, "content/functions")]
+    return [os.path.join(root, ".rasa/functions"), os.path.join(root, ".rasa/local/functions")]
+
+
+def find_functions(root, element):
+    found, dupes = {}, []
+    for base in fn_dirs(root, element):
+        for r, _, fs in os.walk(base) if os.path.isdir(base) else []:
+            if "function.json" in fs:
+                name = os.path.basename(r)
+                if name in found:
+                    dupes.append((name, found[name], r))
+                found[name] = r
+    return found, dupes
+
+
+def load_fn(d):
+    try:
+        fn = json.load(open(os.path.join(d, "function.json"), encoding="utf-8"))
+    except ValueError as e:
+        return {"_dir": d, "_error": f"function.json is not valid JSON ({e})"}
+    fn["_dir"] = d
+    return fn
+
+
+def validate_fn(fn):
+    if "_error" in fn:
+        return [fn["_error"]]
+    errs, d = [], fn["_dir"]
+    if fn.get("name") != os.path.basename(d):
+        errs.append(f"name '{fn.get('name')}' ≠ folder '{os.path.basename(d)}'")
+    desc = fn.get("description") or ""
+    if len(desc) < 30 or desc.startswith("TODO"):
+        errs.append("description missing, stub-short or still TODO")
+    run = os.path.join(d, fn.get("run", "run"))
+    if not os.path.isfile(run):
+        errs.append(f"run script '{fn.get('run', 'run')}' not found")
+    elif not os.access(run, os.X_OK):
+        errs.append(f"run script '{fn.get('run', 'run')}' is not executable")
+    for a, spec in (fn.get("args") or {}).items():
+        if not KEBAB.match(a.replace("_", "-")):
+            errs.append(f"arg '{a}': names are lowercase words")
+        if spec.get("type", "string") not in FN_ARG_TYPES:
+            errs.append(f"arg '{a}': type must be one of {', '.join(FN_ARG_TYPES)}")
+        if spec.get("type") == "enum" and not spec.get("values"):
+            errs.append(f"arg '{a}': enum needs values")
+    t = fn.get("timeout", 60)
+    if not isinstance(t, int) or not 1 <= t <= 3600:
+        errs.append("timeout must be whole seconds, 1–3600")
+    for e in fn.get("triggers") or []:
+        if e not in FN_AGENT_EVENTS + FN_GIT_EVENTS:
+            errs.append(f"trigger '{e}' is not one of: {', '.join(FN_AGENT_EVENTS + FN_GIT_EVENTS)}")
+    if not isinstance((fn.get("expose") or {}).get("canvas", False), bool):
+        errs.append("expose.canvas must be true or false")
+    return errs
+
+
+def fn_args(fn, pairs):
+    """k=v pairs (or a dict from JSON) → validated, typed args. No shell ever sees them."""
+    raw = dict(pairs) if isinstance(pairs, dict) else {}
+    if not isinstance(pairs, dict):
+        for p in pairs:
+            if "=" not in p:
+                die(f"argument '{p}' must be name=value", 2)
+            k, v = p.split("=", 1)
+            raw[k] = v
+    spec, out = fn.get("args") or {}, {}
+    for k in raw:
+        if k not in spec:
+            raise Refused(f"function '{fn['name']}' has no argument '{k}' (it takes: {', '.join(spec) or 'none'})")
+    for k, s in spec.items():
+        if k not in raw:
+            if "default" in s:
+                out[k] = s["default"]
+                continue
+            if s.get("required"):
+                raise Refused(f"function '{fn['name']}' needs {k}=…")
+            continue
+        v, t = raw[k], s.get("type", "string")
+        try:
+            if t == "int":
+                v = int(v)
+            elif t == "bool":
+                v = v if isinstance(v, bool) else {"true": True, "false": False}[str(v).lower()]
+            elif t == "enum" and v not in s.get("values", []):
+                raise ValueError
+            else:
+                v = str(v) if t == "string" else v
+        except (ValueError, KeyError):
+            raise Refused(f"{k}={raw[k]!r} is not a valid {t}"
+                          + (f" (one of {', '.join(s.get('values', []))})" if t == "enum" else ""))
+        out[k] = v
+    return out
+
+
+def fn_log(root, entry):
+    d = os.path.join(root, ".rasa", "log")
+    os.makedirs(d, exist_ok=True)
+    gi = os.path.join(root, ".rasa", ".gitignore")
+    lines = open(gi).read().splitlines() if os.path.exists(gi) else []
+    if "log/" not in lines:
+        with open(gi, "a") as f:
+            f.write("log/\n")
+    with open(os.path.join(root, FN_LOG), "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+
+
+def fn_exec(root, fn, args, source, event=None):
+    if source == "canvas" and not (fn.get("expose") or {}).get("canvas"):
+        raise Refused(f"function '{fn['name']}' isn't exposed to canvas (set expose.canvas: true)")
+    env = dict(os.environ, RASA_FN=fn["name"], RASA_SOURCE=source, RASA_ROOT=root)
+    for k, v in args.items():
+        env["RASA_ARG_" + k.upper().replace("-", "_")] = str(v).lower() if isinstance(v, bool) else str(v)
+    payload = json.dumps({"fn": fn["name"], "args": args, "source": source, "event": event})
+    start = datetime.datetime.now()
+    try:
+        r = subprocess.run([os.path.join(fn["_dir"], fn.get("run", "run"))], cwd=root, env=env, input=payload,
+                           capture_output=True, text=True, timeout=fn.get("timeout", 60))
+        code, out, errtxt = r.returncode, r.stdout, r.stderr
+    except subprocess.TimeoutExpired:
+        code, out, errtxt = 1, "", f"timed out after {fn.get('timeout', 60)}s"
+    except OSError as e:
+        code, out, errtxt = 1, "", str(e)
+    ms = int((datetime.datetime.now() - start).total_seconds() * 1000)
+    fn_log(root, {"at": start.strftime("%Y-%m-%dT%H:%M:%S"), "fn": fn["name"], "source": source, "args": args,
+                  "exit": code, "ms": ms, "out": out[:500], "err": errtxt[:500]})
+    return {"ok": code == 0, "exit": code, "stdout": out, "stderr": errtxt, "ms": ms}
+
+
+def fn_cmd(args, root, element):
+    sub, rest = (args[0], args[1:]) if args else ("list", [])
+    fns, _ = find_functions(root, element)
+
+    def get(name):
+        if name not in fns:
+            raise Refused(f"no function '{name}' — `rasa fn list`, or `rasa new function {name}`")
+        fn = load_fn(fns[name])
+        errs = validate_fn(fn)
+        if errs:
+            raise Refused(f"function '{name}' is invalid: " + "; ".join(errs))
+        return fn
+
+    if sub == "list":
+        for n, d in sorted(fns.items()):
+            fn = load_fn(d)
+            tags = [*fn.get("triggers", [])] + (["canvas"] if (fn.get("expose") or {}).get("canvas") else [])
+            print(f"{n:22} {fn.get('description', '')[:70]}" + (f"  [{', '.join(tags)}]" if tags else ""))
+        if not fns:
+            print("no functions — `rasa new function <name>`")
+        return 0
+    if sub == "show":
+        if not rest:
+            die("usage: rasa fn show <name>", 2)
+        fn = get(rest[0])
+        print(json.dumps({k: v for k, v in fn.items() if not k.startswith("_")}, indent=2))
+        return 0
+    if sub == "run":
+        if not rest:
+            die("usage: rasa fn run <name> [arg=value …] [--json] [--source cli|hook|canvas|api]", 2)
+        as_json = "--json" in rest
+        source = next((rest[i + 1] for i, a in enumerate(rest) if a == "--source" and i + 1 < len(rest)), "cli")
+        pairs = [a for i, a in enumerate(rest[1:], 1) if not a.startswith("--") and rest[i - 1] != "--source"]
+        fn = get(rest[0])
+        if "--stdin" in rest:  # a caller (kernel, canvas bridge) passes {"args": {...}} as JSON
+            try:
+                body = json.loads(sys.stdin.read() or "{}")
+            except ValueError as e:
+                die(f"--stdin: invalid JSON ({e})", 2)
+            a = fn_args(fn, body.get("args") or {})
+            res = fn_exec(root, fn, a, source, body.get("event"))
+        else:
+            res = fn_exec(root, fn, fn_args(fn, pairs), source)
+        if as_json:
+            print(json.dumps(res))
+        else:
+            sys.stdout.write(res["stdout"])
+            sys.stderr.write(res["stderr"] + ("" if res["stderr"].endswith("\n") or not res["stderr"] else "\n"))
+        return res["exit"]
+    if sub == "trigger":
+        if not rest:
+            die("usage: rasa fn trigger <Event>", 2)
+        event_name = rest[0]
+        event = None
+        if not sys.stdin.isatty():
+            raw = sys.stdin.read()
+            try:
+                event = json.loads(raw) if raw.strip() else None
+            except ValueError:
+                event = {"raw": raw[:2000]}
+        worst = 0
+        for n, d in sorted(fns.items()):
+            fn = load_fn(d)
+            if event_name not in (fn.get("triggers") or []) or validate_fn(fn):
+                continue
+            try:
+                res = fn_exec(root, fn, fn_args(fn, {}), f"hook:{event_name}", event)
+            except Refused as e:
+                print(f"rasa fn {n}: {e}", file=sys.stderr)
+                continue
+            if not res["ok"]:
+                print(f"rasa fn {n} failed ({res['exit']}): {res['stderr'].strip()[:300]}", file=sys.stderr)
+                if fn.get("gate"):  # only a gate may block the event
+                    worst = 1 if event_name.startswith("git:") else 2
+        return worst
+    if sub == "hooks":
+        return fn_hooks_sync(root, fns)
+    if sub == "canvas":
+        if not rest:
+            die("usage: rasa fn canvas <name>", 2)
+        fn = get(rest[0])
+        if not (fn.get("expose") or {}).get("canvas"):
+            raise Refused(f"function '{fn['name']}' isn't exposed to canvas (set expose.canvas: true)")
+        example = {k: s.get("default", "…") for k, s in (fn.get("args") or {}).items()}
+        print(f"""button-row (canvas layout):
+  {{"id": "{fn['name']}", "label": "{fn.get('label', fn['name'])}", "intent": "fn:{fn['name']}"}}
+
+html-embed:
+  <button onclick='window.rasa.emit("fn:{fn['name']}", {{"args": {json.dumps(example)}}})'>{fn.get('label', fn['name'])}</button>
+
+The kernel runs it with: .rasa/bin/rasa fn run {fn['name']} --stdin --json --source canvas
+(stdin = the ui_event payload). Until the kernel routes `fn:` actions without the
+model (canon proposal SA-037), the action reaches the AI turn as a canvas interaction.""")
+        return 0
+    die("usage: rasa fn list|show|run|trigger|hooks|canvas …", 2)
+
+
+def fn_hooks_sync(root, fns):
+    """One wrapper per event in .rasa/local/hooks/on-<event> that runs `rasa fn trigger <event>`,
+    registered for Claude Code + Codex (agent events) or git. Stale wrappers are removed."""
+    wanted = set()
+    for d in fns.values():
+        fn = load_fn(d)
+        if not validate_fn(fn):
+            wanted |= set(fn.get("triggers") or [])
+    hd = os.path.join(root, ".rasa/local/hooks")
+    os.makedirs(hd, exist_ok=True)
+    for f in sorted(os.listdir(hd)):
+        if f.startswith("on-") and f[3:].replace("git-", "git:", 1) not in wanted:
+            ev = f[3:].replace("git-", "git:", 1)
+            rel = f".rasa/local/hooks/{f}"
+            if ev == "git:pre-commit":
+                pass  # core's pre-commit hook owns that git hook; never remove it here
+            elif ev.startswith("git:"):
+                hooks_remove(root, [("git", ev[4:], rel)])
+            else:
+                hooks_remove(root, [("claude", ev, rel), ("codex", ev, rel)])
+            os.remove(os.path.join(hd, f))
+            print(f"removed {rel} (no function triggers {ev})")
+    for ev in sorted(wanted):
+        fname = "on-" + ev.replace("git:", "git-")
+        rel = f".rasa/local/hooks/{fname}"
+        with open(os.path.join(root, rel), "w") as f:
+            f.write(f"#!/usr/bin/env bash\n{MARK}\n# Runs every function triggered by {ev}. Generated by "
+                    f"`rasa fn hooks`; don't edit.\ncd \"${{CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel "
+                    f"2>/dev/null || pwd)}}\"\nexec .rasa/bin/rasa fn trigger {ev}\n")
+        os.chmod(os.path.join(root, rel), 0o755)
+        if ev == "git:pre-commit":
+            print(f"{ev}: runs from core's pre-commit hook (`rasa hooks install`)")
+        elif ev.startswith("git:"):
+            hooks_install(root, [("git", ev[4:], rel)])
+        else:
+            hooks_install(root, [("claude", ev, rel), ("codex", ev, rel)])
+    if not wanted:
+        print("no function declares a trigger")
+    return 0
+
+
 # ---------------------------------------------------------------- status
 
 def status(root, element, hook):
@@ -933,6 +1239,10 @@ def status(root, element, hook):
         flows, _ = find_flows(root, element)
         if flows:
             lines.append("Flows: " + ", ".join(sorted(flows)) + " — `/flow <name>` to run one.")
+        fns, _ = find_functions(root, element)
+        if fns:
+            lines.append("Functions (deterministic, no AI): " + ", ".join(sorted(fns))
+                         + " — `.rasa/bin/rasa fn run <name>`; prefer one over doing the same steps by hand.")
         for run in active_runs(root):
             try:
                 _, fm, log = load_run(root, run)
@@ -985,6 +1295,8 @@ def main(argv):
             return mirror(root, "--force" in rest)
         if cmd == "status":
             return status(root, element, "--hook" in rest)
+        if cmd in ("fn", "function"):
+            return fn_cmd(rest, root, element)
         if cmd == "flow":
             return flow_cmd(rest, root, element)
         if cmd == "hooks":

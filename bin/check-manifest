@@ -13,6 +13,10 @@ Two checks, both directions:
      seed.files 'from', or by an ancestor directory entry).
   2. Dangling — every rasa.json 'from' points at a path that exists.
 
+For kind `plugin` (contract v1.5+) check 1 is replaced by the §13/§14 checks:
+pack.json present, permissions cover the CLI/hooks, hook and skill paths
+exist, connections[] consistent.
+
 Run it before tagging an Element release, or wire it into CI.
 
 Cross-platform: pure Python standard library — runs the same on macOS and
@@ -75,9 +79,53 @@ def covered(path):
     return any("/".join(parts[:i]) in from_set for i in range(1, len(parts)))
 
 
-uncovered = sorted(p for p in tracked if not covered(p))
+IS_PLUGIN = manifest.get("kind") == "plugin"
+
+# ELEMENT_CONTRACT §13/§14: a plugin ships executables, so it is checked on
+# its pack.json (what it offers, what it needs) rather than on element.files.
+plugin_problems = []
+if IS_PLUGIN:
+    perms = set(manifest.get("permissions", []))
+    pack_path = os.path.join(REPO_ROOT, "pack.json")
+    pack = None
+    if not os.path.isfile(pack_path):
+        plugin_problems.append("kind 'plugin' requires pack.json beside rasa.json (§14)")
+    else:
+        try:
+            pack = json.load(open(pack_path))
+        except ValueError as exc:
+            plugin_problems.append("pack.json is not valid JSON: %s" % exc)
+    if isinstance(pack, dict):
+        if not pack.get("pack_version"):
+            plugin_problems.append("pack.json lacks pack_version")
+        if pack.get("cli") and "shell:exec" not in perms:
+            plugin_problems.append("§13.1: pack.json declares a cli; permissions lacks shell:exec")
+        for h in pack.get("hooks") or []:
+            if "hooks:install" not in perms:
+                plugin_problems.append("§13.1: pack.json declares hooks; permissions lacks hooks:install")
+                break
+        for h in pack.get("hooks") or []:
+            f = h.get("file")
+            if f and not os.path.exists(os.path.join(REPO_ROOT, f)):
+                plugin_problems.append("hook file does not exist: %s" % f)
+        for sk in pack.get("skills") or []:
+            f = sk.get("path")
+            if f and not os.path.exists(os.path.join(REPO_ROOT, f)):
+                plugin_problems.append("skill path does not exist: %s" % f)
+        conns = pack.get("connections") or []
+        if conns and not any(r.get("name") == "rasa.plugin.connections"
+                             for r in manifest.get("requires", {}).get("elements", [])) \
+                and manifest.get("name") != "rasa.plugin.connections":
+            plugin_problems.append("§14: connections[] needs rasa.plugin.connections in requires.elements[]")
+        for c in conns:
+            ops = {o for pv in c.get("provides", []) for o in pv.get("operations", [])}
+            if c.get("health") and c["health"] not in ops:
+                plugin_problems.append("connection %s: health '%s' is not a provided operation"
+                                       % (c.get("name"), c["health"]))
+
+uncovered = [] if IS_PLUGIN else sorted(p for p in tracked if not covered(p))
 dangling = sorted(f for f in froms if not os.path.exists(os.path.join(REPO_ROOT, f)))
-problems = len(uncovered) + len(dangling)
+problems = len(uncovered) + len(dangling) + len(plugin_problems)
 
 print("bin/check-manifest — rasa.json coverage")
 print()
@@ -92,6 +140,12 @@ if dangling:
     print("DANGLING — a rasa.json 'from' points at a path that does not exist:")
     for f in dangling:
         print("  x  %s" % f)
+    print()
+
+if plugin_problems:
+    print("PLUGIN — ELEMENT_CONTRACT §13/§14 (kind plugin):")
+    for m in plugin_problems:
+        print("  x  %s" % m)
     print()
 
 if problems == 0:

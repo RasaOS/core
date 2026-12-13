@@ -4,6 +4,10 @@ Reverse-chronological. Each entry is a version bump.
 
 ---
 
+## 0.1.3 — 2026-12-11
+
+- `bin/check-manifest` understands `kind: plugin` (ELEMENT_CONTRACT v1.5/v1.6): checks pack.json present, §13.1 permissions cover the CLI and hooks, hook/skill paths exist, `connections[]` consistent. Other kinds unchanged.
+
 ## 0.1.2 — 2026-07-09
 
 ### Element identity layer (canon SA-025)

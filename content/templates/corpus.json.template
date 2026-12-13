@@ -1,0 +1,15 @@
+{
+  "name": "{{NAME}}",
+  "description": "TODO what this corpus holds, in one sentence",
+  "entry_id": "{store}/{slug}",
+  "provenance": "TODO where the data comes from and who owns it",
+  "stores": [
+    {
+      "id": "entries",
+      "type": "files",
+      "path": "entries/",
+      "access": "write",
+      "description": "TODO one file per entry; replace or add stores (sqlite, postgres via a connection name, vector)"
+    }
+  ]
+}

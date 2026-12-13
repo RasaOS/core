@@ -4,6 +4,48 @@ Reverse-chronological. Each entry is a version bump.
 
 ---
 
+## 0.6.0 — 2026-12-11
+
+### Corpora and `nature` (canon SA-038)
+
+A brain is what it knows how to do; a corpus is the data it works on. Every
+tenant, domain, role and module is corpus-ready, and core gives them one way to
+set a corpus up, find its data and cite it.
+
+- **`rasa new corpus <name>`.** In a project: a project-local corpus at
+  `.rasa/local/corpora/<name>/` (`corpus.json` + `entries/`). In a brain Element:
+  declares the use in `rasa.corpora` (the data ships as `rasa.corpus.<name>`).
+  Refused in a corpus or code Element.
+- **`rasa corpus list | show <name> | path <name> [<store>]`.** Lists installed
+  and project-local corpora, plus any an installed brain declares but the
+  project lacks. `path` gives a store's location (`env:<NAME>` for an external
+  database), so no skill hard-codes it.
+- **`bin/init` installs corpus Elements (CO-004).** `read` stores go to
+  `.rasa/corpora/<name>/` (gitignored, replaced on each install); `write` stores
+  are seeded once into `corpora/<name>/`, and a reinstall keeps your edits.
+  External stores are never copied: init reports whether the named secret is set.
+  The lockfile entry records `nature`.
+- **`rasa check`.**
+  - In an Element: `nature` must match `kind`; a missing `nature` is a warning
+    and a mismatch is an error.
+  - The tenant, domain, role and module kinds need a `rasa.corpora` slot
+    (warning if absent) with no TODO purposes.
+  - A corpus needs a valid `corpus.json` whose `read` store paths exist.
+  - In a project: every corpus validates, and a corpus a brain uses but that is
+    missing is a warning. The `corpus.json` rules mirror `RasaOS/schema`
+    `rasa.corpus.v1.json`, without depending on jsonschema.
+- **`rasa status`** (session start) names the corpora and any missing ones.
+- New `corpus-rules.md` (inline or corpus, shapes, using one, making one) and
+  `corpus.json.template`. BRAIN.md, structure-rules and the templates README
+  are updated.
+- `rasa.json`: `"nature": "brain"`.
+
+Tested by hand end to end: a fake `rasa.corpus.proverbs` with files, sqlite,
+write and postgres stores, plus a fake domain declaring two corpora, installed
+into a fresh project. Results: correct homes, gitignore, path resolution and
+missing-corpus warning; a write store survived a reinstall; Element-mode
+nature/slot/TODO checks fire; core's own `rasa check` is clean.
+
 ## 0.5.0 — 2026-12-09
 
 ### Functions: deterministic automations with no AI, for CLI, hooks and canvas

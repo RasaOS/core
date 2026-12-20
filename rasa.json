@@ -2,7 +2,7 @@
   "$schema": "https://rasa-os.github.io/schema/rasa.schema.v1.json",
   "contract_version": "1.4.0",
   "name": "rasa.core",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "kind": "core",
   "nature": "brain",
   "aliases": [

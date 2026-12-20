@@ -4,7 +4,7 @@
 **Repo / folder:** `core`
 **Kind:** `core` (canon Spec §6 — singleton)
 **Contract:** Element Contract v1.4.0 (canon SA-036)
-**Version:** 0.6.0
+**Version:** 0.7.0
 
 ## What this Element is
 

@@ -33,6 +33,9 @@ Usage:
   rasa corpus path <name> [<store>]        where a store's data is (env:<NAME> for an external database)
   rasa check                               validate structure; non-zero on any error
   rasa mirror                              copy project skills .agents/skills → .claude/skills
+  rasa adopt [--apply] [--bump minor|major|none] [--nature brain|code]
+                                           Element repo: converge on rasa.core (fixes what CV-0xx reports);
+                                           dry-run unless --apply; never commits, tags or pushes
   rasa hooks install|list|remove [--only claude|codex|git]
 
 Scope: in an Element repo (rasa.json + content/, no .rasa/rasa.lock.json) `new`
@@ -1575,6 +1578,146 @@ def status(root, element, hook):
     return 0
 
 
+# ---------------------------------------------------------------- adopt
+
+def version_tuple(v):
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except ValueError:
+        return None
+
+
+def write_manifest(root, m):
+    with open(os.path.join(root, "rasa.json"), "w", encoding="utf-8") as f:
+        json.dump(m, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def adopt(root, rest):
+    """Plan, and with --apply make, the deterministic fixes for what `rasa check` reports as CV-xxx
+    plus nature, the rasa.corpora slot and a version bump. Nothing here commits, tags or pushes."""
+    apply_ = "--apply" in rest
+    opt = lambda flag: next((rest[i + 1] for i, a in enumerate(rest) if a == flag and i + 1 < len(rest)), None)
+    bump, nature = opt("--bump") or "none", opt("--nature")
+    if bump not in ("minor", "major", "none"):
+        die("usage: rasa adopt [--apply] [--bump minor|major|none] [--nature brain|code]", 2)
+    m = manifest(root)
+    if not m:
+        raise Refused("no rasa.json — `rasa adopt` runs in an Element repo")
+    if m.get("name") == "rasa.core":
+        raise Refused("this is rasa.core — there is nothing to adopt")
+    kind = m.get("kind")
+    want = "brain" if kind in BRAIN_KINDS else "code" if kind in CODE_KINDS else None
+    if nature and nature != want:
+        raise Refused(f"--nature {nature} but a {kind} is {want} (SA-038 BC-001)")
+
+    core = kit_clone(root, "rasa.core")
+    core_v = None
+    if core:
+        try:
+            core_v = version_tuple(json.load(open(os.path.join(core, "rasa.json"), encoding="utf-8")).get("version"))
+        except (OSError, ValueError):
+            pass
+    steps, manual = [], []  # steps: (description, callable)
+
+    # CV-001: delete a copied core skill only when it is byte-identical to core's
+    own = os.path.join(root, "content", "skills")
+    cs = os.path.join(core or "", "content", "skills")
+    for n in sorted(set(os.listdir(own) if os.path.isdir(own) else []) & set(os.listdir(cs) if core and os.path.isdir(cs) else [])):
+        if core_v is None or core_v < (0, 7, 0):
+            manual.append(f"CV-001 content/skills/{n}: pinned rasa.core is older than 0.7.0 — its skills aren't all there yet; "
+                          f"`/sync` core first")
+        elif dir_digest(os.path.join(own, n)) != dir_digest(os.path.join(cs, n)):
+            manual.append(f"CV-001 content/skills/{n}: differs from core's /{n} — merge by hand, or rename it")
+        else:
+            steps.append((f"CV-001 delete content/skills/{n} (identical to core's) and unregister it",
+                          lambda n=n: drop_skill(root, n)))
+
+    # CV-002: bin/init is core's, byte for byte
+    init, core_init = os.path.join(root, "bin", "init"), core and os.path.join(core, "bin", "init")
+    if core_init and os.path.isfile(core_init) and os.path.isfile(init) \
+            and open(init, "rb").read() != open(core_init, "rb").read():
+        steps.append(("CV-002 replace bin/init with core's", lambda: shutil.copy2(core_init, init)))
+
+    # CV-003: depend on core
+    req = (m.get("requires") or {}).get("elements") or []
+    if not any((r.get("name") if isinstance(r, dict) else r) == "rasa.core" for r in req):
+        steps.append(("CV-003 add rasa.core (>=0.7.0) to requires.elements", lambda: add_core_req(root)))
+
+    cv = contract_tuple(m.get("contract_version"))
+    if cv is None or cv < (1, 4, 0):
+        manual.append(f"CV-004 contract_version {m.get('contract_version')!r}: moving to 1.4.0 means conforming to it — "
+                      f"do it by hand once the Element does")
+    for rel, why in LEGACY_SEEDS.items():
+        if os.path.isfile(os.path.join(root, rel)):
+            manual.append(f"CV-005 {rel}: {why}")
+
+    # nature and the corpora slot (SA-038), deterministic from the kind
+    if want and m.get("nature") is None:
+        if nature:
+            steps.append((f"set nature: {nature}", lambda: set_manifest(root, lambda x: x.__setitem__("nature", nature))))
+        else:
+            manual.append(f"nature: none declared — rerun with --nature {want} once the kernel loader accepts it (gate G1)")
+    if kind in ("tenant", "domain", "role", "module") and (m.get("rasa") or {}).get("corpora") is None:
+        steps.append(("add rasa.corpora: [] (SA-038 CO-001)",
+                      lambda: set_manifest(root, lambda x: x.setdefault("rasa", {}).setdefault("corpora", []))))
+
+    if bump != "none":
+        steps.append((f"bump version {bump}: {m.get('version')} → {bumped(m.get('version'), bump)}",
+                      lambda: bump_version(root, bump)))
+
+    print(f"rasa adopt — {m.get('name')} {m.get('version')} " + ("(applying)" if apply_ else "(dry run; --apply to write)"))
+    if not core:
+        print("  no pinned rasa.core clone in .rasa/kit — CV-001 and CV-002 can't be fixed until one is installed")
+    for d, _ in steps:
+        print(f"  {'did ' if apply_ else 'would'} {d}")
+    for d in manual:
+        print(f"  manual {d}")
+    if not steps and not manual:
+        print("  nothing to do")
+    if apply_:
+        for _, f in steps:
+            f()
+        print("rasa adopt — now `rasa check`:")
+        return check(root, True)
+    return 0
+
+
+def set_manifest(root, fn):
+    m = manifest(root)
+    fn(m)
+    write_manifest(root, m)
+
+
+def add_core_req(root):
+    def f(m):
+        m.setdefault("requires", {}).setdefault("elements", []).append({"name": "rasa.core", "version": ">=0.7.0"})
+    set_manifest(root, f)
+
+
+def drop_skill(root, name):
+    shutil.rmtree(os.path.join(root, "content", "skills", name))
+    def f(m):
+        files = (m.get("element") or {}).get("files")
+        if files is not None:
+            files[:] = [e for e in files if e.get("from", "").rstrip("/") != f"content/skills/{name}"]
+    set_manifest(root, f)
+
+
+def bumped(v, how):
+    t = version_tuple(v) or (0, 0, 0)
+    t = (t + (0, 0, 0))[:3]
+    return ".".join(map(str, (t[0] + 1, 0, 0) if how == "major" else (t[0], t[1] + 1, 0)))
+
+
+def bump_version(root, how):
+    new = bumped(manifest(root).get("version"), how)
+    set_manifest(root, lambda m: m.__setitem__("version", new))
+    vf = os.path.join(root, "VERSION")
+    if os.path.isfile(vf):
+        open(vf, "w", encoding="utf-8").write(new + "\n")
+
+
 # ---------------------------------------------------------------- main
 
 def main(argv):
@@ -1602,6 +1745,11 @@ def main(argv):
             return check(root, element)
         if cmd == "mirror":
             return mirror(root, "--force" in rest)
+        if cmd == "adopt":
+            if not element and not (os.path.isfile(os.path.join(root, "rasa.json"))  # a role has no content/
+                                    and not os.path.isfile(os.path.join(root, ".rasa", "rasa.lock.json"))):
+                raise Refused("`rasa adopt` converges an Element repo — run it in one")
+            return adopt(root, rest)
         if cmd == "status":
             return status(root, element, "--hook" in rest)
         if cmd in ("fn", "function"):

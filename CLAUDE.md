@@ -24,7 +24,7 @@ Two distinct levels:
   `requires.elements: [rasa.core]` and inherit universal content.
   Their work isn't this Element's concern.
 
-## Where it stands (v0.6.0)
+## Where it stands (v0.7.0)
 
 v0.2.0 shipped the sync / identity / runtime layer under canon SA-036: the
 multi-Element lockfile, `.rasa/` state, per-Element identity, skills mirrored

@@ -51,6 +51,23 @@ if you can't name the home, the thing isn't designed yet.
 - **Every skill exists for every runtime.** `.agents/skills/` is the source
   for project skills; `.claude/skills/` is the copy (`rasa mirror`).
 
+## Converging on rasa.core
+
+`rasa check` in an Element repo reports where it still diverges from
+`rasa.core` (SA-036). Each finding has a stable id:
+
+| Id | Level | Finding |
+|---|---|---|
+| CV-001 | error | `content/skills/<name>` is a skill core ships. Core is the sole shipper. |
+| CV-002 | error | `bin/init` differs from core's, which is copied byte-for-byte. |
+| CV-003 | warn | `requires.elements` doesn't list `rasa.core`. |
+| CV-004 | error | `contract_version` is older than 1.4.0. |
+| CV-005 | warn | A legacy seed file (`seed/rasa.lock.json.template`, `seed/rasa-deployment.md.template`). |
+
+A missing `nature` or `rasa.corpora` slot is reported by the corpus checks
+(SA-038). CV-001 and CV-002 compare against the pinned core clone in
+`.rasa/kit/`, and are skipped when there isn't one. Core itself is exempt.
+
 ## Creating anything
 
 Use `.rasa/bin/rasa new <kind> …`. It picks the home, applies the template,

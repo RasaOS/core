@@ -445,6 +445,8 @@ def check(root, element):
             err(f"{os.path.relpath(d, root)}/function.json: {e}")
 
     check_corpora(root, element, err, warn)
+    if element:
+        check_convergence(root, err, warn)
 
     models = load_models(root, element)
     for mname, model in models.items():
@@ -760,6 +762,8 @@ def installed_skills(root, element):
     for b in bases:
         d = os.path.join(root, b)
         names |= set(os.listdir(d)) if os.path.isdir(d) else set()
+    if element:  # a fork's flows may cite core's skills and those of the Elements it requires
+        names |= element_skill_names(root)
     return names
 
 
@@ -1335,6 +1339,63 @@ def declared_corpora(root):
             if isinstance(c, dict) and c.get("name"):
                 out.append((m.get("name", repo), c["name"], c.get("purpose", "")))
     return out
+
+
+def kit_clone(root, element_name):
+    """Path of an installed Element's pinned kit clone (matched on rasa.json name), or None."""
+    kit = os.path.join(root, ".rasa", "kit")
+    for repo in sorted(os.listdir(kit)) if os.path.isdir(kit) else []:
+        try:
+            m = json.load(open(os.path.join(kit, repo, "rasa.json"), encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if m.get("name") == element_name:
+            return os.path.join(kit, repo)
+    return None
+
+
+def contract_tuple(v):
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except ValueError:
+        return None
+
+
+# Seed files an Element used to ship; core's seed/ replaced them (SA-036).
+LEGACY_SEEDS = {
+    "seed/rasa.lock.json.template": "the lockfile is written by rasa.core's bin/init now",
+    "seed/rasa-deployment.md.template": "renamed seed/deployment.md.template (SA-036)",
+}
+
+
+def check_convergence(root, err, warn):
+    """Element-mode convergence on rasa.core (SA-036). Ids are stable: CV-001..CV-005."""
+    m = manifest(root)
+    if not m or m.get("name") == "rasa.core":
+        return
+    core = kit_clone(root, "rasa.core")
+    core_skills = set()
+    if core and os.path.isdir(os.path.join(core, "content", "skills")):
+        sd = os.path.join(core, "content", "skills")
+        core_skills = {n for n in os.listdir(sd) if os.path.isdir(os.path.join(sd, n))}
+    own = os.path.join(root, "content", "skills")
+    for n in sorted(core_skills & set(os.listdir(own) if os.path.isdir(own) else [])):
+        err(f"CV-001: content/skills/{n} collides with rasa.core's /{n} — core is the sole shipper "
+            f"(SA-036 SC-001); delete the copy, or rename it if the behaviour differs")
+    init, core_init = os.path.join(root, "bin", "init"), core and os.path.join(core, "bin", "init")
+    if core_init and os.path.isfile(init) and os.path.isfile(core_init) \
+            and open(init, "rb").read() != open(core_init, "rb").read():
+        err("CV-002: bin/init differs from rasa.core's — it is copied byte-for-byte (SA-036 SC-006)")
+    req = (m.get("requires") or {}).get("elements") or []
+    if not any((r.get("name") if isinstance(r, dict) else r) == "rasa.core" for r in req):
+        warn("CV-003: rasa.json: requires.elements doesn't list rasa.core — add it so the universal skills "
+             "and rules come from core (SA-036)")
+    cv = contract_tuple(m.get("contract_version"))
+    if cv is None or cv < (1, 4, 0):
+        err(f"CV-004: rasa.json: contract_version {m.get('contract_version')!r} is older than 1.4.0")
+    for rel, why in LEGACY_SEEDS.items():
+        if os.path.isfile(os.path.join(root, rel)):
+            warn(f"CV-005: {rel} is legacy — {why}")
 
 
 def check_corpora(root, element, err, warn):

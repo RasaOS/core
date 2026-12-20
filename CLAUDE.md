@@ -24,16 +24,18 @@ Two distinct levels:
   `requires.elements: [rasa.core]` and inherit universal content.
   Their work isn't this Element's concern.
 
-## Where it stands (v0.2.0)
+## Where it stands (v0.6.0)
 
 v0.2.0 shipped the sync / identity / runtime layer under canon SA-036: the
 multi-Element lockfile, `.rasa/` state, per-Element identity, skills mirrored
-to `.agents/skills/`, and the `AGENTS.md` + `CLAUDE.md` seeds. See `README.md`.
+to `.agents/skills/`, and the `AGENTS.md` + `CLAUDE.md` seeds. Since then:
+the authoring layer (0.3.0), flows (0.4.0), functions (0.5.0) and corpora
+(0.6.0). See `README.md`.
 
-**Next, Phase 2:** move the universal skills (`handoff`, `resume`, `codify`,
-`onboard`, `new-skill`, `update-docs`) and the rules they depend on
-(`output-rules`, `authoring-rules`, `contract-rules`, the SKILL template,
-`bin/check-shape`) out of the templates, then read `domain-code`'s rules file
+**Next, Phase 2:** the universal skills `handoff`, `resume`, `onboard` and
+`update-docs` and `contract-rules` have moved in from the templates;
+`new-skill`, `output-rules`, `authoring-rules`, the SKILL template and
+`bin/check-shape` are still to reconcile. Then read `domain-code`'s rules file
 by file. After that, the templates drop their `sync`/`promote`/`whoami`
 copies and `require` `rasa.core`.
 

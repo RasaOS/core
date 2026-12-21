@@ -34,3 +34,36 @@ out=$("$rasa" check --element || true)
 grep -q "CV-001: content/skills/sync" <<<"$out" || fail "modified copy should still fail CV-001"
 if grep -q "CV-002\|CV-003" <<<"$out"; then fail "CV-002/003 still reported after adopt"; fi
 echo "OK adopt-smoke"
+
+# Known-template deletion: a copy whose hash is in KNOWN_TEMPLATE_COPIES goes (skill + legacy seed), a fork edit stays.
+t=$(mktemp -d)
+mkdir -p "$t/content/skills/promote" "$t/content/skills/codify" "$t/seed" "$t/.rasa/kit/core"
+cp -R "$here/rasa.json" "$here/content" "$here/bin" "$t/.rasa/kit/core/"
+echo "template copy of promote" > "$t/content/skills/promote/SKILL.md"
+echo "forked codify" > "$t/content/skills/codify/SKILL.md"
+echo "legacy deployment seed" > "$t/seed/rasa-deployment.md.template"
+cat > "$t/rasa.json" <<J
+{"contract_version": "1.4.0", "name": "rasa.domain.scratch2", "version": "0.1.0", "kind": "domain",
+ "requires": {"elements": [{"name": "rasa.core", "version": ">=0.7.0"}]}, "rasa": {"corpora": []},
+ "element": {"files": [{"from": "content/skills/promote/", "to": ".claude/skills/promote/", "policy": "directory-mirror"}]},
+ "seed": {"files": [{"from": "seed/rasa-deployment.md.template", "to": ".claude/rasa-deployment.md", "policy": "skip-if-exists"}]}}
+J
+(cd "$t" && git init -q && git add -A -f . >/dev/null 2>&1; true)
+python3 - "$here" "$t" <<'P'
+import importlib.machinery, importlib.util, sys
+here, t = sys.argv[1:]
+loader = importlib.machinery.SourceFileLoader("rasa", here + "/content/bin/rasa")
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("rasa", loader))
+sys.dont_write_bytecode = True
+loader.exec_module(m)
+m.KNOWN_TEMPLATE_COPIES["promote"] = {m.skill_hash(t + "/content/skills/promote"): "test"}
+m.KNOWN_TEMPLATE_COPIES["seed/rasa-deployment.md.template"] = {m.file_hash(t + "/seed/rasa-deployment.md.template"): "test"}
+import os, json
+m.adopt(t, ["--apply"])
+assert not os.path.exists(t + "/content/skills/promote"), "known template skill not deleted"
+assert os.path.exists(t + "/content/skills/codify/SKILL.md"), "fork edit was deleted"
+assert not os.path.exists(t + "/seed/rasa-deployment.md.template"), "known legacy seed not deleted"
+mf = json.load(open(t + "/rasa.json"))
+assert not mf["element"]["files"] and not mf["seed"]["files"], "entries not unregistered"
+P
+echo "OK known-template"

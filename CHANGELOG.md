@@ -22,11 +22,14 @@ Reverse-chronological. Each entry is a version bump.
   citing `/codify` no longer fails "isn't installed".
 - **`rasa adopt [--apply] [--bump minor|major|none] [--nature brain|code]`.**
   Dry run by default. Fixes only what is deterministic: deletes a copied core
-  skill only when byte-identical to core's (and unregisters it), replaces
+  skill only when it is core's own or an unedited copy of a known template
+  release (`KNOWN_TEMPLATE_COPIES`: hashes of every tag of domain-core,
+  module-core and tenant-core), unregisters it and stages the deletion with
+  `git rm`; deletes the two legacy seeds the same way; replaces
   `bin/init`, adds `rasa.core` to `requires`, adds the empty `rasa.corpora` slot,
   sets `nature` (behind `--nature`), bumps the version. Skill deletions are
-  refused when the pinned core is older than 0.7.0. Differing copies, the
-  contract version and legacy seeds are reported as manual. Never commits, tags
+  refused when the pinned core is older than 0.7.0. Fork edits and the
+  contract version are reported as manual. Never commits, tags
   or pushes; ends by running `rasa check`. Smoke test: `test/adopt-smoke.sh`.
 - README and `CLAUDE.md` version lag fixed. `contract_version` stays 1.4.0.
 

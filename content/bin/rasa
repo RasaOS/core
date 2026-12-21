@@ -1688,7 +1688,10 @@ def adopt(root, rest):
     init, core_init = os.path.join(root, "bin", "init"), core and os.path.join(core, "bin", "init")
     if core_init and os.path.isfile(core_init) and os.path.isfile(init) \
             and open(init, "rb").read() != open(core_init, "rb").read():
-        steps.append(("CV-002 replace bin/init with core's", lambda: shutil.copy2(core_init, init)))
+        if core_v is None or core_v < (0, 7, 0):
+            manual.append("CV-002 bin/init: pinned rasa.core is older than 0.7.0 — `/sync` core first, then rerun")
+        else:
+            steps.append(("CV-002 replace bin/init with core's", lambda: shutil.copy2(core_init, init)))
 
     # CV-003: depend on core
     req = (m.get("requires") or {}).get("elements") or []

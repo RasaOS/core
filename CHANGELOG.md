@@ -31,6 +31,11 @@ Reverse-chronological. Each entry is a version bump.
   refused when the pinned core is older than 0.7.0. Fork edits and the
   contract version are reported as manual. Never commits, tags
   or pushes; ends by running `rasa check`. Smoke test: `test/adopt-smoke.sh`.
+- **Handoff pointer moves to `.rasa/local/HANDOFF.md`** (SA-036 SC-002: substrate
+  state lives in `.rasa/`, not a runtime folder). `/handoff` writes it there;
+  `/resume` reads it there and reads a leftover `.claude/HANDOFF.md` once as a
+  fallback. These two skills no longer match `domain-core`/`module-core`'s copies,
+  which `rasa adopt` still removes (their hashes are in the known-template table).
 - README and `CLAUDE.md` version lag fixed. `contract_version` stays 1.4.0.
 
 ---

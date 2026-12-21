@@ -13,18 +13,52 @@ cp -R "$here/content/skills/handoff" "$s/e/content/skills/"      # identical cop
 cp -R "$here/content/skills/sync" "$s/e/content/skills/"
 echo "local edit" >> "$s/e/content/skills/sync/SKILL.md"          # modified copy → manual
 echo "#!/bin/sh" > "$s/e/bin/init"                                # not core's
+mkdir -p "$s/e/seed"
+echo "edited deployment seed" > "$s/e/seed/rasa-deployment.md.template"   # legacy seed, edited → CV-005, manual
 cat > "$s/e/rasa.json" <<J
 {"contract_version": "1.3.0", "name": "rasa.domain.scratch", "version": "0.1.0", "kind": "domain",
  "requires": {}, "element": {"files": [{"from": "content/skills/handoff/", "to": ".claude/skills/handoff/", "policy": "directory-mirror"},
  {"from": "content/skills/sync/", "to": ".claude/skills/sync/", "policy": "directory-mirror"}]}}
 J
+mkdir -p "$s/e/content/flows/demo"                                  # a flow citing core's /codify, which this Element doesn't ship
+cat > "$s/e/content/flows/demo/FLOW.md" <<F
+---
+name: demo
+description: Demo flow that cites a skill core ships; run it with "/flow demo" to prove flows resolve core's skills.
+---
+
+# demo flow
+
+Outcome: one step runs, to prove core's skills resolve.
+
+## Steps
+
+### 1. first
+- skill: /codify
+- done when: the step is closed
+- evidence: required
+F
+python3 - "$s/e/rasa.json" <<P
+import json, sys
+m = json.load(open(sys.argv[1])); m["element"]["files"].append({"from": "content/flows/", "to": ".rasa/flows/x/", "policy": "directory-mirror"})
+json.dump(m, open(sys.argv[1], "w"))
+P
 cd "$s/e"
 fail() { echo "FAIL: $1"; exit 1; }
 out=$("$rasa" check --element || true)
 for id in CV-001 CV-002 CV-003 CV-004; do grep -q "$id" <<<"$out" || fail "check does not report $id"; done
+grep -q "CV-005: seed/rasa-deployment.md.template" <<<"$out" || fail "check does not report CV-005"
+if grep -q "isn't installed" <<<"$out"; then fail "flow citing core's /codify rejected (installed_skills union)"; fi
+mv .rasa .rasa-off                                                 # negative control: without core's clone the same flow must fail
+grep -q "'/codify' isn't installed" <<<"$("$rasa" check --element || true)" || fail "control: flow should fail without core's skills"
+mv .rasa-off .rasa
 "$rasa" adopt >/dev/null
 [ -d content/skills/handoff ] || fail "dry run deleted a skill"
-"$rasa" adopt --apply --bump minor >/dev/null || true
+rc=0; apply=$("$rasa" adopt --apply --bump minor) || rc=$?
+[ "$rc" = 1 ] || fail "apply should end with rasa check failing on the modified sync (rc=$rc): $apply"   # 1 = check ran, not a crash
+grep -q "did  CV-001 delete content/skills/handoff" <<<"$apply" || fail "apply did not report the deletion"
+[ -f seed/rasa-deployment.md.template ] || fail "edited legacy seed was deleted"
+python3 -c "import json,sys; m=json.load(open('rasa.json')); sys.exit(any('handoff' in e['from'] for e in m['element']['files']))" || fail "handoff still registered in rasa.json"
 [ ! -d content/skills/handoff ] || fail "identical copy not deleted"
 [ -f content/skills/sync/SKILL.md ] || fail "modified copy was deleted"
 cmp -s bin/init "$core/bin/init" || fail "bin/init not replaced"
@@ -66,4 +100,12 @@ assert not os.path.exists(t + "/seed/rasa-deployment.md.template"), "known legac
 mf = json.load(open(t + "/rasa.json"))
 assert not mf["element"]["files"] and not mf["seed"]["files"], "entries not unregistered"
 P
+# CV-002 guard: a pinned core older than 0.7.0 must not overwrite bin/init
+mkdir -p "$t/bin"; echo "#!/bin/sh" > "$t/bin/init"
+python3 - "$t" <<'P'
+import json, sys
+p = sys.argv[1] + "/.rasa/kit/core/rasa.json"; m = json.load(open(p)); m["version"] = "0.6.0"; json.dump(m, open(p, "w"))
+P
+"$rasa" adopt --root "$t" --apply >/dev/null || true
+[ "$(cat "$t/bin/init")" = "#!/bin/sh" ] || fail "bin/init replaced from a core older than 0.7.0"
 echo "OK known-template"

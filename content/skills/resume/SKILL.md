@@ -1,6 +1,6 @@
 ---
 name: resume
-description: Pick up in-flight work from the most recent handoff so a cold session resumes mid-stride instead of re-deriving context. Reads the stable handoff pointer (`.claude/HANDOFF.md`) or, failing that, discovers the newest dated handoff doc; then calibrates it against current git state and leads with the one next action. Read-only — it briefs, it never mutates. Triggered when returning to unfinished work — e.g. "/resume", "where was I", "pick up where I left off", "load the handoff", "catch me up on the in-flight work".
+description: Pick up in-flight work from the most recent handoff so a cold session resumes mid-stride instead of re-deriving context. Reads the stable handoff pointer (`.rasa/local/HANDOFF.md`) or, failing that, discovers the newest dated handoff doc; then calibrates it against current git state and leads with the one next action. Read-only — it briefs, it never mutates. Triggered when returning to unfinished work — e.g. "/resume", "where was I", "pick up where I left off", "load the handoff", "catch me up on the in-flight work".
 ---
 
 # /resume — Pick up the in-flight work from the last handoff
@@ -19,9 +19,10 @@ resume says whether it still is.
   Writes nothing, commits nothing, checks out nothing. If it surfaces
   work, it names it and stops — the move is the user's.
 - **Find the handoff by convention, not a hardcoded path.** Read the
-  stable pointer at `.claude/HANDOFF.md` first (`.claude/` is the
-  contract-guaranteed dir; the pointer links the dated doc it
-  summarizes). If it's absent or its link is stale, discover the newest
+  stable pointer at `.rasa/local/HANDOFF.md` first (substrate state
+  lives in `.rasa/`, SA-036 SC-002; the pointer links the dated doc it
+  summarizes). A pointer left at the old `.claude/HANDOFF.md` is read
+  once as a fallback. If it's absent or its link is stale, discover the newest
   handoff doc by scanning root-relative locations. Never an absolute or
   home-anchored path (per `contract-rules.md`).
 - **Calibrate against reality — don't parrot the doc.** The handoff was
@@ -39,8 +40,8 @@ resume says whether it still is.
 
 ## Process
 
-1. **Read the pointer.** `.claude/HANDOFF.md` if present — the fast
-   orient — then follow its link to the dated doc for depth.
+1. **Read the pointer.** `.rasa/local/HANDOFF.md` if present (else the
+   old `.claude/HANDOFF.md`, once) — the fast orient — then follow its link to the dated doc for depth.
 2. **Else discover** (no pointer, or its link doesn't resolve): scan
    root-relative locations — a top-level `HANDOFF*.md`, or a `handoff/`
    dir if one exists — and pick the newest by any date in the filename,

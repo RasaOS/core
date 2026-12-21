@@ -24,8 +24,8 @@ replay.
 - **Write durably.** Emit a dated handoff file — default
   `handoff/<date>.md` (or a top-level `HANDOFF.md` if the project has no
   `handoff/` dir); ask only if neither fits. Also refresh a stable
-  pointer at `.claude/HANDOFF.md` — a short "where you left off" summary
-  ending in a relative link to the dated doc, rewritten in full each
+  pointer at `.rasa/local/HANDOFF.md` — a short "where you left off" summary
+  ending in a relative link to the dated doc (from `.rasa/local/`, so `../../handoff/<date>.md`), rewritten in full each
   run. The pointer is what `/resume` reads first to pick this up. Never
   auto-commit.
 - **No secrets.** Don't write tokens, keys, or credentials into the
@@ -38,7 +38,7 @@ replay.
 2. Reconstruct the arc: goal, decisions + rationale, what got done.
 3. List in-flight items and blockers with enough specificity to resume.
 4. State the single clear next step.
-5. Write the dated handoff doc, then rewrite `.claude/HANDOFF.md` as a
+5. Write the dated handoff doc, then rewrite `.rasa/local/HANDOFF.md` as a
    short pointer linking it. Show both paths. Leave them uncommitted.
 
 ## Output shape
@@ -77,4 +77,4 @@ replay.
 
 A dated handoff doc exists that a cold session could read and resume
 from — accurate about what's done, what's not, and what's next — and
-`.claude/HANDOFF.md` points at it (the target `/resume` reads first).
+`.rasa/local/HANDOFF.md` points at it (the target `/resume` reads first).

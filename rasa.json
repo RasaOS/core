@@ -2,7 +2,7 @@
   "$schema": "https://rasa-os.github.io/schema/rasa.schema.v1.json",
   "contract_version": "1.4.0",
   "name": "rasa.core",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "kind": "core",
   "nature": "brain",
   "aliases": [
@@ -73,6 +73,30 @@
         "note": "/flow (also mirrored to .agents/skills/)."
       },
       {
+        "from": "content/skills/handoff/",
+        "to": ".claude/skills/handoff/",
+        "policy": "directory-mirror",
+        "note": "/handoff (also mirrored to .agents/skills/)."
+      },
+      {
+        "from": "content/skills/resume/",
+        "to": ".claude/skills/resume/",
+        "policy": "directory-mirror",
+        "note": "/resume (also mirrored to .agents/skills/)."
+      },
+      {
+        "from": "content/skills/onboard/",
+        "to": ".claude/skills/onboard/",
+        "policy": "directory-mirror",
+        "note": "/onboard (also mirrored to .agents/skills/)."
+      },
+      {
+        "from": "content/skills/update-docs/",
+        "to": ".claude/skills/update-docs/",
+        "policy": "directory-mirror",
+        "note": "/update-docs (also mirrored to .agents/skills/)."
+      },
+      {
         "from": "content/BRAIN.md",
         "to": ".rasa/BRAIN.md",
         "policy": "file-replace",
@@ -88,7 +112,7 @@
         "from": "content/rules/",
         "to": ".rasa/rules/",
         "policy": "directory-mirror",
-        "note": "structure, authoring, script, stamp, hook, flow, function, corpus and output rules."
+        "note": "structure, authoring, contract, script, stamp, hook, flow, function, corpus and output rules."
       },
       {
         "from": "content/templates/",

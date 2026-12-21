@@ -4,6 +4,42 @@ Reverse-chronological. Each entry is a version bump.
 
 ---
 
+## 0.7.0 — 2026-12-20
+
+### Convergence on core: more universal content, `rasa check` CV rules, `rasa adopt`
+
+- **Universal skills and a rule move in.** `/handoff`, `/resume`, `/onboard` and
+  `/update-docs`, and `content/rules/contract-rules.md`, are now core's —
+  byte-identical to the copies in `domain-core` and `module-core`, so those
+  Elements can drop theirs. All are registered in `rasa.json`.
+- **`rasa check` convergence rules (Element mode, core exempt).** Stable ids:
+  CV-001 a skill core also ships (error), CV-002 `bin/init` ≠ core's (error),
+  CV-003 `requires.elements` lacks `rasa.core` (warn), CV-004 `contract_version`
+  < 1.4.0 (error), CV-005 legacy seed files (warn). CV-001/002 compare against the
+  pinned core clone in `.rasa/kit/`. Table in `structure-rules.md`.
+- **Fix: flows in an Element resolve core's skills.** `installed_skills()` in
+  Element mode now includes skills from the pinned kit clones, so a fork's flow
+  citing `/codify` no longer fails "isn't installed".
+- **`rasa adopt [--apply] [--bump minor|major|none] [--nature brain|code]`.**
+  Dry run by default. Fixes only what is deterministic: deletes a copied core
+  skill only when it is core's own or an unedited copy of a known template
+  release (`KNOWN_TEMPLATE_COPIES`: hashes of every tag of domain-core,
+  module-core and tenant-core), unregisters it and stages the deletion with
+  `git rm`; deletes the two legacy seeds the same way; replaces
+  `bin/init`, adds `rasa.core` to `requires`, adds the empty `rasa.corpora` slot,
+  sets `nature` (behind `--nature`), bumps the version. Skill deletions are
+  refused when the pinned core is older than 0.7.0. Fork edits and the
+  contract version are reported as manual. Never commits, tags
+  or pushes; ends by running `rasa check`. Smoke test: `test/adopt-smoke.sh`.
+- **Handoff pointer moves to `.rasa/local/HANDOFF.md`** (SA-036 SC-002: substrate
+  state lives in `.rasa/`, not a runtime folder). `/handoff` writes it there;
+  `/resume` reads it there and reads a leftover `.claude/HANDOFF.md` once as a
+  fallback. These two skills no longer match `domain-core`/`module-core`'s copies,
+  which `rasa adopt` still removes (their hashes are in the known-template table).
+- README and `CLAUDE.md` version lag fixed. `contract_version` stays 1.4.0.
+
+---
+
 ## 0.6.0 — 2026-12-11
 
 ### Corpora and `nature` (canon SA-038)

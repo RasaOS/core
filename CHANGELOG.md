@@ -36,6 +36,9 @@ Reverse-chronological. Each entry is a version bump.
   `/resume` reads it there and reads a leftover `.claude/HANDOFF.md` once as a
   fallback. These two skills no longer match `domain-core`/`module-core`'s copies,
   which `rasa adopt` still removes (their hashes are in the known-template table).
+- **Known follow-up.** `rasa adopt` removes only colliding skills and the two legacy
+  seeds. The templates' copies of `authoring-rules.md`, `output-rules.md` and their
+  `*.template` files are not checked or removed yet; no CV check covers them.
 - README and `CLAUDE.md` version lag fixed. `contract_version` stays 1.4.0.
 
 ---
